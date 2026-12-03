@@ -200,9 +200,10 @@ public sealed class GasQuickStart : MonoBehaviour
 ## 文档与链接
 
 - [CHANGELOG.md](./CHANGELOG.md)
-- [GAS 设计 D002](https://github.com/FengLiuli/NexusFramework/blob/main/docs/design/D002-gas-design.md)
-- [GAS 使用指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/gas-usage-guide.md)（部分示例仍基于旧 API，以本 README 与代码为准）
-- [包版本策略 D009](https://github.com/FengLiuli/NexusFramework/blob/main/docs/design/D009-upm-package-versioning.md)
+- [GAS 运行时设计](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D011-gas-runtime.md)
+- [GAS 接入指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G003-gas-quickstart.md)
+- [Luban 配置指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G004-luban-workflow.md)
+- [UPM 包与发布设计](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)
 
 ## 过渡 API
 

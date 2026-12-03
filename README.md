@@ -1,2 +1,10 @@
 # NexusFramework
 
+面向 Unity 的模块化框架：**Core** 提供架构、消息、Carrier / Trait、Identity 与 Tag；**GAS** 在 Core 上提供 ECS 驱动的能力、效果、属性与表现管线。
+
+- [开发索引](docs/development-index.md)：现行设计、源码入口、验证证据及规划边界。
+- [指南索引](docs/guide-index.md)：安装、Core / GAS 接入与 Luban 配置流程。
+- [想法列表](docs/brainstorm-index.md)：讨论结论及未决项。
+
+UPM 包：[Core](Assets/NexusFramework/README.md) · [GAS](Assets/NexusFramework.GAS/README.md)。开发文档按[总则](docs/documentation-standard.md)和[编写规范](docs/documentation-writing-standard.md)维护。
+

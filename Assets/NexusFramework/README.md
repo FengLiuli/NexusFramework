@@ -126,10 +126,9 @@ public sealed class GameBootstrap : MonoBehaviour
 ## 文档与链接
 
 - [CHANGELOG.md](./CHANGELOG.md)
-- [核心框架设计 D001](https://github.com/FengLiuli/NexusFramework/blob/main/docs/design/D001-core-framework.md)
-- [Carrier 索引注册 D005](https://github.com/FengLiuli/NexusFramework/blob/main/docs/design/D005-carrier-index-registry.md)
-- [Identity 接口设计 D008](https://github.com/FengLiuli/NexusFramework/blob/main/docs/design/D008-identity-interface-design.md)
-- [包版本策略 D009](https://github.com/FengLiuli/NexusFramework/blob/main/docs/design/D009-upm-package-versioning.md)
+- [Core 运行时设计](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D010-core-runtime.md)
+- [Core 接入指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G002-core-quickstart.md)
+- [UPM 包与发布设计](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)
 
 ## 过渡 API
 

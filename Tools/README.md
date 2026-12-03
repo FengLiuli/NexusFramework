@@ -95,45 +95,6 @@ claude mcp add --scope local luban \
 这是预期行为，不是故障。需要查 Luban 行为时，改读 `Tools/Luban/Templates/**.sbn`（模板即产出结构）
 或用 `-c schema-json` 导出结构。
 
-## 升级流程
+## 升级与配置生成
 
-Luban 升级会改变 `cfg.*` 的生成面，而 `Assets/NexusFramework.GAS/Editor/CodeGen/LubanConfigLoaderGenerator.cs`
-强依赖这些类型。**升级必须走完整回归**：
-
-1. 更新 `D:\Work\CSharp\luban` 源码到目标版本。
-2. 重跑 `Tools\build-luban.bat`，确认 `LUBAN_VERSION.txt` 已更新。
-3. 跑配置生成（见下节命令），`git diff` 检查 `Assets/Demo/Emberheart/GAS/TableClass/` 与
-   `Assets/DataGenerated/Luban/Json/GAS/`。
-4. Unity 编译；跑菜单 `NF.GAS/Generate/LubanConfigLoader`；比对
-   `Assets/Demo/Emberheart/GAS/Generated/LubanConfigLoader.cs` 的 diff。
-5. 跑一次 PlayMode 测试。
-
-同步更新 `.claude/skills/luban-*/SKILL.md`：各文件头部有上游锚点
-（`<!-- upstream: focus-creative-games/luban @ vX.Y.Z ... -->`）。用
-
-```bash
-git -C D:\Work\CSharp\luban diff v5.1.0..vX.Y.Z -- ai/skills/
-```
-
-得到上游 diff，把正文替换为新版，**保留文末的「本项目适配（NexusFramework）」段**。
-
-## 配置生成命令
-
-`Assets/Demo/Table/gen.bat` **末尾有 `pause`，仅供人工手动执行**。
-Agent / MCP / 任何自动化请直接调 DLL：
-
-```bash
-dotnet Tools/Luban/Luban.dll -t client -c cs-simple-json -d json \
-  --conf Assets/Demo/Table/luban.conf \
-  -x outputCodeDir=Assets/Demo/Emberheart/GAS/TableClass \
-  -x outputDataDir=Assets/DataGenerated/Luban/Json/GAS \
-  -x l10n.provider=default \
-  -x "l10n.textFile.path=*@<repo>/Assets/Demo/Table/Datas/l10n.json" \
-  -x l10n.textFile.keyFieldName=key \
-  -x l10n.textFile.languageFieldName=zh \
-  -x l10n.convertTextKeyToValue=1
-```
-
-`l10n.textFile.path` 需要绝对路径。
-
-生成成功后**还要**触发 Unity 菜单 `NF.GAS/Generate/LubanConfigLoader`，否则 GAS 桥接层不会更新。
+切换上游源码版本后，重跑 `Tools\build-luban.bat` 并核对版本戳。`cfg.*` 的形状变动可能影响 GAS 桥接；按[现行生成指南](../docs/guides/G004-luban-workflow.md)在专用目录预览并比较输出，再重生成桥接、复验编译、运行 EditMode 并验证宿主 ASC 流程。当前仓库不分发 `.claude/skills/luban-*`；是否恢复该项交付见 [R005](../docs/requirements/R005-luban-ai-toolchain.md#交付边界待裁决)。

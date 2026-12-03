@@ -1,7 +1,7 @@
 # Changelog
 
 本文件记录 `com.nexusframework.core` 的版本变更。版本号规则见
-[D009](https://github.com/FengLiuli/NexusFramework/blob/main/docs/design/D009-upm-package-versioning.md)。
+[D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
 
 ## [2.0.0] - 2026-11-21
 

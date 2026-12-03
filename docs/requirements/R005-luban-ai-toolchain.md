@@ -1,59 +1,33 @@
----
-layer: requirements
-status: draft
-task: T004
-created: 2026-09-14
-updated: 2026-09-14
----
+# R005 Luban 工具链交付
 
-# 需求：Luban AI 工具链接入
+## 内容清单
 
-## 背景
+最后编辑版本：未发布
 
-Luban 自 **5.0.0** 起提供 AI Native 能力，面向 AI Agent / IDE 提供官方 Skills、机器可读的 schema 与报错、
-`Luban.Agent` CLI，以及 MCP Server。
+| 内容 | 状态 | 依据 |
+|---|---|---|
+| CLI、校验、诊断与 schema 的交付边界 | 已完成 | `43649f9`：核对仓库工具、版本戳和现行帮助；分项运行证据见 T005，不声称全部复验。 |
+| MCP 与项目级 Skill 交付边界 | 正在进行 | 当前有 MCP 配置和产物，Skill 已移除；历史交付范围是否继续适用待裁决。 |
+| 当前全量工具链验收 | 未开始 | 未重跑逐字节对比、完整 schema、错误数据及跨机器接入。 |
 
-本项目目前只使用了 Luban 的**生成**能力：`Assets/Demo/Table/gen.bat` 调 `Tools/Luban/Luban.dll`
-导出 C# 代码与 JSON 数据。但 `Tools/` 目录此前并不存在于仓库中，且上述 AI 能力完全未接入。
+## 范围
 
-结果是：Agent 无法自助完成「加表 → 校验 → 查 schema → 生成」这条链路 —— 既不知道表结构，
-也拿不到可定位到单元格的结构化报错。
+- 项目工具链 → Luban
 
-## 目标
+## 目标与边界
 
-接入 Luban 官方 AI Native 能力，使配置表工作流可由 Agent 稳定驱动。
+在不修改上游 Luban 源码的前提下，保留可调用的生成、校验和查表能力。工具版本以 [LUBAN_VERSION.txt](../../Tools/LUBAN_VERSION.txt) 为准，与宿主 Unity 的 Luban 包分开管理；Editor 导出菜单的既有缺陷不属于原接入任务的修复范围。
 
-## 交付内容
+## 验收条件
 
-| # | 交付 | 说明 |
-|---|------|------|
-| 1 | **工具链产物** | `Tools/{Luban,Luban.Agent,Luban.Mcp}/` 三个自包含目录，随仓库提交 |
-| 2 | **官方 Skill** | 6 个官方 skill 适配到 `.claude/skills/luban-*/`，保留上游文本并附加本项目上下文 |
-| 3 | **Luban MCP** | 项目级 `.mcp.json` 注册 `luban` server，暴露 6 个工具 |
-| 4 | **文档** | 本需求、`D004` 设计、`T004` 任务、`Tools/README.md` |
+### AC-R005-01 CLI 与生成
 
-## 验收标准
+CLI 应能报告自身能力、校验仓库客户端配置，并生成预期代码及 JSON。保持同一输入、工具与参数时再用文件清单和内容比对判断回归，不将不同时间的表格变更算作工具回归。
 
-1. **工具链可直跑**：`dotnet Tools/Luban.Agent/Luban.Agent.dll capabilities` 在无额外配置下输出合法 JSON、退出码 0。
-2. **生成不回归**：用 `gen.bat` 的相同参数调新工具链重新生成，`Assets/Demo/Emberheart/GAS/TableClass/`
-   与 `Assets/DataGenerated/Luban/Json/GAS/` 与改造前**逐字节一致**；文件清单（含 `.meta`）不变。
-3. **机器可读诊断**：`--errorFormat json` 在失败时向 **stderr** 输出 `DiagnosticReport`，
-   含 `category` / `code` / `file` / `location`（可定位到单元格，如 `位置:[E4]`）/ `fieldPath`。
-4. **schema 可导出**：`-c schema-json` 产出 SchemaJson v2 文档，覆盖本项目全部 10 张表，
-   且每张表带 `source{file}` 溯源。
-5. **MCP 可用**：`list_tables` 返回本项目全部 10 张表；`describe` 能取到单表结构；`validate` 复用 Agent 链路。
-6. **技能可触发**：6 个 `luban-*` skill 出现在可用技能列表中。
+### AC-R005-02 诊断与查询
 
-## 非目标
+能查询表及来源，并导出机器可读 schema；故意无效的表值应返回可定位到文件和单元格的结构化诊断。需要 MCP 时验证 `list_tables`、`describe` 和 `validate`，并记录接入方式与实际环境。当前分项证据见 [T005](../tests/T005-project-verification.md#luban-checks)。
 
-- **不修改 Luban 上游源码**（只构建，不打补丁）。
-- **不引入 `luban-doc` 仓库**（`search_docs` 工具在本仓库不可用是已知且可接受的）。
-- **不改变既有生成格式与产物路径**。
-- **不升级 Luban 版本**（锁定 v5.1.0；升级另开任务，见 `Tools/README.md` 升级流程）。
-- **不改造 `GASSettingAsset.RunGenBat()`**（其既有缺陷仅记录，见 `D004`）。
+## 交付边界待裁决
 
-## 关联
-
-- 设计：[D004 Luban AI 工具链](../design/D004-luban-ai-toolchain.md)
-- 任务：[T004 Luban AI 工具链接入](../tasks/T004-luban-ai-toolchain.md)
-- 相关设计：[D003 Luban 配置桥接层](../design/D003-luban-config-bridge.md)（本需求是其工具层延伸）
+旧要求包含六份仓库 Skill 和项目级 MCP；[历史任务](https://github.com/FengLiuli/NexusFramework/blob/gas-v2.0.0/docs/tasks/T004-luban-ai-toolchain.md)使用本机作用域验证了 MCP。当前仓库不分发这些 Skill，现行配置也不能直接跨机器复用。是否恢复团队分发、或正式收窄验收为 CLI 与可选本机 MCP，尚未决定；详情见 [IS003](../issues/IS003-luban.md#mcp-与-skill-交付边界)。
