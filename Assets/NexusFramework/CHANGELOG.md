@@ -1,7 +1,18 @@
 # Changelog
 
+最后编辑版本：2.1.0
+
 本文件记录 `com.nexusframework.core` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
+
+## [2.1.0] - 2026-12-04
+
+**包含破坏性 API 变更。** 从 2.0.0 升级前，请阅读 [迁移说明](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.0/docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
+
+- 新增 `RegisterComponents()`：显式注册 Core 服务，校验并冻结装配，组件初始化后才执行架构 `OnInit()`；不再支持同键覆盖或启动后注册组件。
+- Carrier、Tag 和 ID 通过 `GetService<T>()` 访问；移除三种专用 getter、旧 Carrier 管理器契约和指定数字 ID 的创建重载。
+- Trait 由 Carrier 服务创建和持有，重复挂载不覆盖；数值通过 MMC 修改。新增批次契约，默认托管服务仍实时生效；未交付生产 ECS 快照后端。
+- 声明 Unity 内置 JSON 模块依赖，Core 不需要安装 GAS 或 Entities。
 
 ## [2.0.0] - 2026-11-21
 

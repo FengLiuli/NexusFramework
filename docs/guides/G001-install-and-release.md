@@ -2,14 +2,14 @@
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.1.0
 
-适用性：Core / GAS `2.0.0`；本轮未执行干净宿主安装或发布。
+适用性：Core / GAS `2.1.0`。本次含破坏性 API 变更，升级前请查阅 [I002 迁移表](../implementations/I002-core-service-composition.md#api-迁移与-core-示例)。工作区单装与仓库测试结果见 [T005](../tests/T005-project-verification.md#d015-验证记录)，不等同于从发布标签安装。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
-| Git 包安装说明 | 正在进行 | 清单和本地标签已核对，指南主流程尚未在干净宿主执行。 |
-| 发布维护说明 | 正在进行 | 编辑器入口已核对，未实际发布。 |
+| Git 包安装说明 | 正在进行 | `2.1.0` 清单与安装示例已更新，Git 标签宿主尚未复验。 |
+| 发布维护说明 | 正在进行 | `2.1.0` 包文本检查通过，工作区验证见 [T005](../tests/T005-project-verification.md#d015-验证记录)。 |
 
 ## Install
 
@@ -18,8 +18,8 @@
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.0.0",
-    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.0.0"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.0",
+    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.1.0"
   }
 }
 ```

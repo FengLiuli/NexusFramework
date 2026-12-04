@@ -2,131 +2,60 @@
 using System.Collections.Generic;
 using System.Linq;
 using NexusFramework.Identity;
-using UnityEngine;
 
 namespace NexusFramework.DataCarrier
 {
     /// <summary>
-    ///     <see cref="ITagService"/> 的纯托管实现。
-    ///     自带 Tag 运行时索引（正排）与反向索引，不依赖任何 ECS 或事件系统。
+    ///     <see cref="ITagService"/> 的纯托管实现，维护 Tag 挂载与反向索引。
     /// </summary>
-    public sealed class CarrierTagService : ITagService
+    public sealed class BaseTagService : AbstractService, ITagService, IIdDomainConsumer, IComponentDependencies
     {
-        private readonly ICarrierManager carrierManager;
         private readonly object lockObject = new();
 
         /// <summary>Tag 键与运行时槽位的双向映射，含祖先链推导。</summary>
-        private readonly TagRuntimeIndex tagIndex;
+        private TagRuntimeIndex tagIndex;
 
-        /// <summary>
-        ///     索引是否由本服务自建。注入的索引归 <see cref="IdRegistry" /> 所有，
-        ///     本服务销毁时只能清祖先链，不能清整个索引。
-        /// </summary>
-        private readonly bool ownsTagIndex;
-
-        /// <summary>正向索引：Carrier 持有的槽位集合。</summary>
+        /// <summary>正向索引：Carrier 持有的槽位集合；移除最后一个槽位后仍保留载体条目。</summary>
         private readonly Dictionary<int, HashSet<RuntimeTagSlot>> tagsByCarrier = new();
 
         /// <summary>反向索引：槽位被哪些 Carrier 持有。</summary>
         private readonly Dictionary<RuntimeTagSlot, HashSet<int>> carriersBySlot = new();
 
-        /// <summary>已知的 Carrier 集合，用于空条件反查。</summary>
-        private readonly HashSet<int> knownCarriers = new();
+        public IReadOnlyCollection<Type> RequiredContracts { get; } =
+            Array.AsReadOnly(new[] { typeof(ICarrierService), typeof(IIdService) });
 
-        private ICarrierEventCallback eventCallback;
-
-        /// <param name="carrierManager">
-        ///     仅用于校验 Carrier 是否有效与枚举已知载体，不参与 Tag 状态存储。
-        /// </param>
-        public CarrierTagService(ICarrierManager carrierManager)
-            : this(carrierManager, null)
+        public void BindIdDomain(IIdService ids, IdDomainAccess access)
         {
-        }
+            lock (lockObject)
+            {
+                if (tagIndex != null)
+                    throw new InvalidOperationException("The tag ID domain is already bound.");
 
-        /// <param name="carrierManager">载体管理器。</param>
-        /// <param name="tagIndex">
-        ///     Tag 的 key→slot 索引；为 null 时本服务自建一个。
-        ///     由架构注入时，索引归 <see cref="IdRegistry" /> 管理。
-        /// </param>
-        public CarrierTagService(ICarrierManager carrierManager, KeyIndex tagIndex)
-        {
-            this.carrierManager = carrierManager ?? throw new ArgumentNullException(nameof(carrierManager));
-            ownsTagIndex = tagIndex == null;
-            this.tagIndex = ownsTagIndex ? new TagRuntimeIndex() : new TagRuntimeIndex(tagIndex);
+                tagIndex = new TagRuntimeIndex(ids, access);
+            }
         }
 
         #region 生命周期
 
-        public bool Initialized { get; set; }
+        protected override void OnInit() => ClearTagState();
 
-        public void Init()
+        protected override void OnDeinit() => ClearTagState();
+
+        private void ClearTagState()
         {
             lock (lockObject)
             {
-                ClearTagIndex();
+                // 域映射归 ID 服务所有；这里只清理 Tag 挂载与祖先链。
+                tagIndex?.ClearAncestors();
                 tagsByCarrier.Clear();
                 carriersBySlot.Clear();
-
-                // 从载体管理器重建，而不是留空：
-                // 空集合会让 FindCarriersWithTags 返回空集，而 FindCarriersWithTag
-                // 仍能查到——同一份数据两个 API 结论不一致。
-                // 重建后 knownCarriers 不再是独立账本，而是 CarrierManager 的投影。
-                knownCarriers.Clear();
-                if (carrierManager == null) return;
-
-                // CarrierManager 与本服务同在 InitAll 中初始化，遍历顺序不保证。
-                // 若对方尚未 Init，其内部字段为空引用——此时跳过重建，
-                // 待载体创建时经 AddTag 自然登记。
-                if (!carrierManager.Initialized) return;
-
-                foreach (var id in carrierManager.GetAllCarriers())
-                    knownCarriers.Add(id);
             }
-        }
-
-        public void Deinit()
-        {
-            lock (lockObject)
-            {
-                ClearTagIndex();
-                tagsByCarrier.Clear();
-                carriersBySlot.Clear();
-                knownCarriers.Clear();
-            }
-        }
-
-        public void Dispose()
-        {
-            lock (lockObject)
-            {
-                ClearTagIndex();
-                tagsByCarrier.Clear();
-                carriersBySlot.Clear();
-                knownCarriers.Clear();
-                eventCallback = null;
-            }
-        }
-
-        /// <summary>
-        ///     注入索引时只清本服务维护的祖先链；自建索引才整体清空。
-        ///     由架构注入的 <c>core.tag</c> 归 <see cref="IdRegistry" />，生命周期由架构统一管理。
-        /// </summary>
-        private void ClearTagIndex()
-        {
-            if (ownsTagIndex)
-                tagIndex.Clear();
-            else
-                tagIndex.ClearAncestors();
-        }
-
-        public void SetEventCallback(ICarrierEventCallback callback)
-        {
-            eventCallback = callback;
         }
 
         public bool IsCarrierKnown(int carrierId)
         {
-            return carrierManager != null && carrierManager.IsCarrierValid(carrierId);
+            var carriers = Architecture?.GetService<ICarrierService>();
+            return carriers != null && carriers.IsCarrierValid(carrierId);
         }
 
         public void OnCarrierDestroyed(int carrierId)
@@ -134,16 +63,12 @@ namespace NexusFramework.DataCarrier
             lock (lockObject)
             {
                 if (!tagsByCarrier.TryGetValue(carrierId, out var slots))
-                {
-                    knownCarriers.Remove(carrierId);
                     return;
-                }
 
                 foreach (var slot in slots)
                     RemoveReverseEntry(carrierId, slot);
 
                 tagsByCarrier.Remove(carrierId);
-                knownCarriers.Remove(carrierId);
             }
         }
 
@@ -153,12 +78,12 @@ namespace NexusFramework.DataCarrier
 
         public int InternTag(string key)
         {
-            if (!TryNormalize(key, out var normalized))
+            if (!TagRuntimeIndex.TryNormalizeKey(key, out var normalized))
                 return 0;
 
             lock (lockObject)
             {
-                return tagIndex.Intern(normalized).Value;
+                return tagIndex?.Intern(normalized).Value ?? 0;
             }
         }
 
@@ -169,19 +94,16 @@ namespace NexusFramework.DataCarrier
 
             lock (lockObject)
             {
-                return tagIndex.TryGetSlot(tagId, out var slot) ? tagIndex.GetKey(slot) : null;
+                return tagIndex != null && tagIndex.TryGetSlot(tagId, out var slot) ? tagIndex.GetKey(slot) : null;
             }
         }
 
         public bool TryGetTagId(string key, out int tagId)
         {
             tagId = 0;
-            if (!TryNormalize(key, out var normalized))
-                return false;
-
             lock (lockObject)
             {
-                if (!tagIndex.TryGetSlot(normalized, out var slot))
+                if (tagIndex == null || !tagIndex.TryGetSlot(key, out var slot))
                     return false;
 
                 tagId = slot.Value;
@@ -199,7 +121,7 @@ namespace NexusFramework.DataCarrier
 
             lock (lockObject)
             {
-                if (!tagIndex.TryGetSlot(actualTagId, out var actualSlot) ||
+                if (tagIndex == null || !tagIndex.TryGetSlot(actualTagId, out var actualSlot) ||
                     !tagIndex.TryGetSlot(queryTagId, out var querySlot))
                     return false;
 
@@ -213,34 +135,19 @@ namespace NexusFramework.DataCarrier
 
         public bool AddTag(int carrierId, string key)
         {
-            var outcome = AddTagInternal(carrierId, key);
-            if (outcome != AddOutcome.Added)
+            if (AddTagInternal(carrierId, key, out var normalized) != AddOutcome.Added)
                 return false;
 
-            eventCallback?.OnTagAdded(carrierId, TagKey.Normalize(key));
+            Architecture.SendEvent(new CarrierTagAddedEvent { Carrier = carrierId, Key = normalized });
             return true;
         }
 
         public bool RemoveTag(int carrierId, string key)
         {
-            if (!TryNormalize(key, out var normalized))
+            if (!RemoveTagInternal(carrierId, key, out var normalized))
                 return false;
 
-            lock (lockObject)
-            {
-                if (!tagsByCarrier.TryGetValue(carrierId, out var slots))
-                    return false;
-
-                if (!tagIndex.TryGetSlot(normalized, out var slot))
-                    return false;
-
-                if (!slots.Remove(slot))
-                    return false;
-
-                RemoveReverseEntry(carrierId, slot);
-            }
-
-            eventCallback?.OnTagRemoved(carrierId, normalized);
+            Architecture.SendEvent(new CarrierTagRemovedEvent { Carrier = carrierId, Key = normalized });
             return true;
         }
 
@@ -252,14 +159,12 @@ namespace NexusFramework.DataCarrier
             var added = new List<string>();
             foreach (var key in keys)
             {
-                if (AddTagInternal(carrierId, key) != AddOutcome.Added)
-                    continue;
-
-                added.Add(TagKey.Normalize(key));
+                if (AddTagInternal(carrierId, key, out var normalized) == AddOutcome.Added)
+                    added.Add(normalized);
             }
 
             foreach (var key in added)
-                eventCallback?.OnTagAdded(carrierId, key);
+                Architecture.SendEvent(new CarrierTagAddedEvent { Carrier = carrierId, Key = key });
 
             return added.Count;
         }
@@ -279,7 +184,7 @@ namespace NexusFramework.DataCarrier
             }
 
             foreach (var key in removed)
-                eventCallback?.OnTagRemoved(carrierId, key);
+                Architecture.SendEvent(new CarrierTagRemovedEvent { Carrier = carrierId, Key = key });
 
             return removed.Count;
         }
@@ -291,7 +196,7 @@ namespace NexusFramework.DataCarrier
 
             var restored = 0;
             foreach (var key in keys)
-                if (AddTagInternal(carrierId, key) != AddOutcome.Invalid)
+                if (AddTagInternal(carrierId, key, out _) != AddOutcome.Invalid)
                     restored++;
 
             return restored;
@@ -303,36 +208,20 @@ namespace NexusFramework.DataCarrier
 
         public bool HasExactTag(int carrierId, string key)
         {
-            if (!TryNormalize(key, out var normalized))
-                return false;
-
             lock (lockObject)
             {
                 if (!tagsByCarrier.TryGetValue(carrierId, out var slots))
                     return false;
 
-                return tagIndex.TryGetSlot(normalized, out var slot) && slots.Contains(slot);
+                return tagIndex.TryGetSlot(key, out var slot) && slots.Contains(slot);
             }
         }
 
         public bool HasTag(int carrierId, string key)
         {
-            if (!TryNormalize(key, out var normalized))
-                return false;
-
             lock (lockObject)
             {
-                if (!tagsByCarrier.TryGetValue(carrierId, out var slots))
-                    return false;
-
-                if (!tagIndex.TryGetSlot(normalized, out var querySlot))
-                    return false;
-
-                foreach (var actualSlot in slots)
-                    if (tagIndex.MatchesOrIsAncestor(actualSlot, querySlot))
-                        return true;
-
-                return false;
+                return tagsByCarrier.TryGetValue(carrierId, out var slots) && HasTagUnsafe(slots, key);
             }
         }
 
@@ -402,20 +291,12 @@ namespace NexusFramework.DataCarrier
 
         public IEnumerable<int> FindCarriersWithTag(string key)
         {
-            if (!TryNormalize(key, out var normalized))
-                return Enumerable.Empty<int>();
-
             lock (lockObject)
             {
-                if (!tagIndex.TryGetSlot(normalized, out var querySlot))
+                if (tagIndex == null)
                     return Enumerable.Empty<int>();
 
-                var result = new HashSet<int>();
-                foreach (var kvp in carriersBySlot)
-                    if (tagIndex.MatchesOrIsAncestor(kvp.Key, querySlot))
-                        result.UnionWith(kvp.Value);
-
-                return result.ToList();
+                return FindCarriersWithTagUnsafe(key);
             }
         }
 
@@ -426,11 +307,14 @@ namespace NexusFramework.DataCarrier
 
             lock (lockObject)
             {
+                if (tagIndex == null)
+                    return Enumerable.Empty<int>();
+
                 HashSet<int> result = null;
 
                 if (query.All.Count > 0)
                 {
-                    result = new HashSet<int>(FindCarriersWithTagUnsafe(query.All.First()));
+                    result = FindCarriersWithTagUnsafe(query.All[0]);
                     foreach (var key in query.All.Skip(1))
                         result.IntersectWith(FindCarriersWithTagUnsafe(key));
                 }
@@ -441,11 +325,14 @@ namespace NexusFramework.DataCarrier
                     foreach (var key in query.Any)
                         anyMatches.UnionWith(FindCarriersWithTagUnsafe(key));
 
-                    result = result == null ? anyMatches : Intersect(result, anyMatches);
+                    if (result == null)
+                        result = anyMatches;
+                    else
+                        result.IntersectWith(anyMatches);
                 }
 
-                result ??= new HashSet<int>(knownCarriers);
-                result.IntersectWith(knownCarriers);
+                // 延续旧版默认组合：仅排除项的查询从曾成功挂载过 Tag 的载体开始。
+                result ??= new HashSet<int>(tagsByCarrier.Keys);
 
                 if (query.None.Count > 0)
                 {
@@ -476,42 +363,21 @@ namespace NexusFramework.DataCarrier
             Added
         }
 
-        /// <summary>归一化失败时返回 false。空键与含空段的键视为无效。</summary>
-        private static bool TryNormalize(string key, out string normalized)
+        private AddOutcome AddTagInternal(int carrierId, string key, out string normalized)
         {
-            normalized = null;
-            if (string.IsNullOrWhiteSpace(key))
-                return false;
-
-            try
-            {
-                normalized = TagKey.Normalize(key);
-                return true;
-            }
-            catch (ArgumentException)
-            {
-                return false;
-            }
-        }
-
-        private AddOutcome AddTagInternal(int carrierId, string key)
-        {
-            if (!IsCarrierKnown(carrierId))
-                return AddOutcome.Invalid;
-
-            if (!TryNormalize(key, out var normalized))
+            if (!TagRuntimeIndex.TryNormalizeKey(key, out normalized))
                 return AddOutcome.Invalid;
 
             lock (lockObject)
             {
-                if (!tagIndex.TryIntern(normalized, out var slot))
+                // 判活与挂载同在 Tag 锁内，避免销毁已完成清理后又写入挂载。
+                if (tagIndex == null || !IsCarrierKnown(carrierId) || !tagIndex.TryIntern(normalized, out var slot))
                     return AddOutcome.Invalid;
 
                 if (!tagsByCarrier.TryGetValue(carrierId, out var slots))
                 {
                     slots = new HashSet<RuntimeTagSlot>();
                     tagsByCarrier[carrierId] = slots;
-                    knownCarriers.Add(carrierId);
                 }
 
                 if (!slots.Add(slot))
@@ -525,7 +391,7 @@ namespace NexusFramework.DataCarrier
         private bool RemoveTagInternal(int carrierId, string key, out string normalized)
         {
             normalized = null;
-            if (!TryNormalize(key, out var value))
+            if (!TagRuntimeIndex.TryNormalizeKey(key, out var value))
                 return false;
 
             lock (lockObject)
@@ -586,17 +452,6 @@ namespace NexusFramework.DataCarrier
                 if (tagIndex.MatchesOrIsAncestor(kvp.Key, querySlot))
                     result.UnionWith(kvp.Value);
 
-            return result;
-        }
-
-        /// <summary>
-        ///     交集结果同样受已知载体集合约束：Tag 索引里可能残留已销毁载体的槽位，
-        ///     若不收敛，交集会把这些幽灵载体带进结果。
-        /// </summary>
-        private static HashSet<int> Intersect(HashSet<int> left, HashSet<int> right)
-        {
-            var result = new HashSet<int>(left);
-            result.IntersectWith(right);
             return result;
         }
 

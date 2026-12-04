@@ -25,8 +25,8 @@ namespace NexusFramework.GAS.Tests.Services
         {
             _arch = new TestArchitecture();
             _arch.Initialize();
-            _arch.GetCarrierManager().RegisterType("TestUnit");
-            _tagService = _arch.GetTagService();
+            _arch.GetService<ICarrierService>().RegisterType("TestUnit");
+            _tagService = _arch.GetService<ITagService>();
             _em = _arch.GetService<WorldService>().EntityManager;
         }
 

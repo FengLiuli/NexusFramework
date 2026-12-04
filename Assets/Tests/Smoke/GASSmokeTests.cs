@@ -1,5 +1,6 @@
 using NexusFramework;
 using NexusFramework.DataCarrier;
+using NexusFramework.GAS.Config;
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Models;
 using NexusFramework.GAS.Services;
@@ -18,7 +19,7 @@ namespace NexusFramework.GAS.Tests.Smoke
         {
             _arch = new TestArchitecture();
             _arch.Initialize();
-            _arch.GetCarrierManager().RegisterType("TestUnit");
+            _arch.GetService<ICarrierService>().RegisterType("TestUnit");
         }
 
         [TearDown]
@@ -59,7 +60,7 @@ namespace NexusFramework.GAS.Tests.Smoke
         public void All_Services_Are_Accessible()
         {
             Assert.That(_arch.GetService<WorldService>(), Is.Not.Null);
-            Assert.That(_arch.GetTagService(), Is.Not.Null);
+            Assert.That(_arch.GetService<ITagService>(), Is.Not.Null);
             Assert.That(_arch.GetService<EffectService>(), Is.Not.Null);
             Assert.That(_arch.GetService<AbilityService>(), Is.Not.Null);
             Assert.That(_arch.GetService<CueService>(), Is.Not.Null);
@@ -103,6 +104,120 @@ namespace NexusFramework.GAS.Tests.Smoke
             Assert.That(em.HasBuffer<BFixedTag>(entity), Is.True);
             Assert.That(em.HasBuffer<BTemporaryTag>(entity), Is.True);
             Assert.That(em.HasComponent<CAscBasicData>(entity), Is.True);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateCarrier_Invalid_Type_Does_Not_Create_Entity(bool useAscConfig)
+        {
+            const int ascId = 91;
+            if (useAscConfig)
+                _arch.GetModel<ConfigModel>().RegisterAscConfig(ascId, new AscConfigData { Level = 1 });
+
+            var carriers = _arch.GetService<ICarrierService>();
+            var model = _arch.GetModel<GASEntityMapModel>();
+            var em = _arch.GetService<WorldService>().EntityManager;
+            var entityCount = em.UniversalQuery.CalculateEntityCount();
+            var carrierCount = carriers.TotalCarrierCount;
+
+            var carrierId = useAscConfig
+                ? _arch.CreateGASCarrier(string.Empty, ascId)
+                : _arch.CreateGASCarrier(string.Empty);
+
+            Assert.That(carrierId, Is.Zero);
+            Assert.That(carriers.TotalCarrierCount, Is.EqualTo(carrierCount));
+            Assert.That(model.ContainsCarrier(0), Is.False);
+            Assert.That(em.UniversalQuery.CalculateEntityCount(), Is.EqualTo(entityCount));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GenericDestroy_Rejects_Bound_Carrier_And_Allows_Unbound_Carrier(bool useBatch)
+        {
+            var carriers = _arch.GetService<ICarrierService>();
+            var model = _arch.GetModel<GASEntityMapModel>();
+            var em = _arch.GetService<WorldService>().EntityManager;
+            var boundCarrier = _arch.CreateGASCarrier("TestUnit");
+            var entity = model.GetGASEntity(boundCarrier);
+            var unboundCarrier = carriers.CreateCarrier("TestUnit");
+            Assert.That(carriers.IsCarrierValid(unboundCarrier), Is.True);
+
+            if (useBatch)
+            {
+                var result = carriers.Submit(new[]
+                {
+                    CarrierOperation.DestroyCarrier(boundCarrier),
+                    CarrierOperation.DestroyCarrier(unboundCarrier)
+                });
+                Assert.That(result.State, Is.EqualTo(CarrierBatchState.Executed));
+                Assert.That(result.Results[0].Success, Is.False);
+                Assert.That(result.Results[1].Success, Is.True);
+            }
+            else
+            {
+                Assert.That(carriers.DestroyCarrier(boundCarrier), Is.False);
+                Assert.That(carriers.DestroyCarrier(unboundCarrier), Is.True);
+            }
+
+            Assert.That(carriers.IsCarrierValid(boundCarrier), Is.True);
+            Assert.That(carriers.IsCarrierValid(unboundCarrier), Is.False);
+            Assert.That(model.GetGASEntity(boundCarrier), Is.EqualTo(entity));
+            Assert.That(em.Exists(entity), Is.True);
+
+            _arch.DestroyGASCarrier(boundCarrier);
+
+            Assert.That(carriers.IsCarrierValid(boundCarrier), Is.False);
+            Assert.That(model.ContainsCarrier(boundCarrier), Is.False);
+            Assert.That(em.Exists(entity), Is.False);
+        }
+
+        [Test]
+        public void CreateCarrier_From_Config_Can_Activate_Ability_And_Destroy_Asc()
+        {
+            const int ascId = 91;
+            const int attrSetId = 1;
+            const int attrCode = 1;
+            const int abilityCode = 1;
+            const int tagCode = 11;
+            var config = _arch.GetModel<ConfigModel>();
+            config.RegisterAscConfig(ascId, new AscConfigData
+            {
+                Level = 3,
+                Tags = new[] { tagCode },
+                AttrSetIds = new[] { attrSetId },
+                AbilityIds = new[] { abilityCode }
+            });
+            config.RegisterAttrSetDef(attrSetId, new AttrSetDef
+            {
+                AttrSetCode = attrSetId,
+                Attributes = new[] { new AttrInitDef { Code = attrCode, InitValue = 25f } }
+            });
+
+            var carrierId = _arch.CreateGASCarrier("TestUnit", ascId);
+            var model = _arch.GetModel<GASEntityMapModel>();
+            var entity = model.GetGASEntity(carrierId);
+            var world = _arch.GetService<WorldService>();
+            var em = world.EntityManager;
+            try
+            {
+                Assert.That(em.GetComponentData<CAscBasicData>(entity).Level, Is.EqualTo(3));
+                Assert.That(em.GetBuffer<BFixedTag>(entity)[0].tag, Is.EqualTo(tagCode));
+                Assert.That(em.GetBuffer<BEAttrSet>(entity)[0].Attributes[0].CurrentValue, Is.EqualTo(25f));
+
+                var abilities = _arch.GetService<AbilityService>();
+                Assert.That(abilities.TryActivate(carrierId, abilityCode), Is.True);
+                // 直接运行能力组，不依赖固定步进计时或其它玩法系统。
+                world.ExWorld.GetExistingSystemManaged<SGAbility>().Update();
+                Assert.That(abilities.IsActive(carrierId, abilityCode), Is.True);
+            }
+            finally
+            {
+                _arch.DestroyGASCarrier(carrierId);
+            }
+
+            Assert.That(_arch.GetService<ICarrierService>().IsCarrierValid(carrierId), Is.False);
+            Assert.That(model.ContainsCarrier(carrierId), Is.False);
+            Assert.That(em.Exists(entity), Is.False);
         }
 
         [Test]

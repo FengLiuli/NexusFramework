@@ -7,6 +7,12 @@ namespace NexusFramework.DataCarrier
     /// <summary>
     ///     数据特征接口 - ECS中的Component概念
     /// </summary>
+    public interface ICarrierNumericTrait
+    {
+        bool TryGetValue(string key, out double value);
+        bool TrySetValue(string key, double value);
+    }
+
     public interface IDataTrait
     {
         /// <summary>

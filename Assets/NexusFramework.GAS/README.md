@@ -1,5 +1,9 @@
 # NexusFramework GAS
 
+最后编辑版本：2.1.0
+
+**从 2.0.0 升级需迁移公共 API，并将 Core 同步升级到 2.1.0。** 参见 [2.1.0 变更日志](./CHANGELOG.md)。
+
 `com.nexusframework.gas` —— 基于 NexusFramework Core 与 Unity DOTS/ECS 的 Gameplay Ability System，提供属性（Attribute）、效果（GameplayEffect）、能力（Ability）、Tag、Cue 与 MMC 的完整管线。
 
 ## 安装
@@ -11,20 +15,20 @@
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.0.0",
-    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.0.0"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.0",
+    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.1.0"
   }
 }
 ```
 
-将 tag 替换为目标版本。宿主声明的 Core 版本必须 ≥ 本包 `package.json` 中要求的 `2.0.0`，否则在用到新 API 时会编译失败，且 UPM 不会自动纠正。
+GAS 2.1.0 的 `package.json` 精确依赖 Core 2.1.0。请同时固定这两个标签；不要假定其它 Core 版本兼容。
 
 ## 依赖与要求
 
 | 项 | 要求 |
 |---|---|
 | Unity | 2022.3.0f1 或更高 |
-| `com.nexusframework.core` | 2.0.0 |
+| `com.nexusframework.core` | 2.1.0 |
 | `com.unity.entities` | 1.3.15 |
 | `com.unity.mathematics` | 1.3.2 |
 | `com.unity.collections` | 2.5.7 |
@@ -148,7 +152,7 @@ public sealed class GasQuickStart : MonoBehaviour
         // 创建 Carrier 与 ECS Entity，并按 AscConfig 初始化属性、Tag 与技能
         int hero = mArchitecture.CreateGASCarrier("Hero", MyGasArchitecture.HeroAscId);
 
-        ITagService tags = mArchitecture.GetTagService();
+        ITagService tags = mArchitecture.GetService<ITagService>();
         bool hasState = tags.HasTag(hero, "State");
 
         // 效果是异步的，由 FixedStep 管线处理
@@ -184,7 +188,7 @@ public sealed class GasQuickStart : MonoBehaviour
 - **Effect**：通过 `EffectService.ApplyEffect(configId, target, source)` 施加，由 FixedStep ECS 管线异步执行。
 - **Ability**：通过 `AbilityService.GrantAbility / TryActivate / TryEnd / TryCancel / RemoveAbility` 管理。
 - **Attribute**：`AttributeService` 读写基础值与当前值；查询可用 `QueryAttributeValue`。
-- **Tag**：由 `GetTagService()` 返回的 `ITagService` 管理，点分层级匹配。
+- **Tag**：由 `GetService<ITagService>()` 返回的 `ITagService` 管理，点分层级匹配。
 - **Cue / MMC**：表现层与数值计算的扩展点，分别通过 `CueService` / `CueHelper` 与 `GasMmcHelper` 注册。
 
 ## 关键约束
@@ -220,4 +224,5 @@ public sealed class GasQuickStart : MonoBehaviour
 
 | 本包版本 | 依赖 Core（最低） | 已验证 Core 范围 | Unity 最低 | 备注 |
 |---|---|---|---|---|
+| `2.1.0` | `2.1.0` | 仓库回归通过；Git 宿主待复验 | 2022.3.62f2c1 | 破坏性装配 API 变更 |
 | `2.0.0` | `2.0.0` | 待验证 | 2022.3 | 首个正式版本 |

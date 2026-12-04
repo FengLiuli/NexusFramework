@@ -11,7 +11,7 @@ namespace NexusFramework.GAS.Models
     ///     Carrier ↔ Entity ↔ GameObject 三向映射。
     ///
     ///     两条主链（int ↔ Entity、int ↔ GameObject）由框架的
-    ///     <see cref="CarrierIndex{TValue}" /> 承载并注册进 <see cref="ICarrierManager" />，
+    ///     <see cref="CarrierIndex{TValue}" /> 承载并注册进 <see cref="ICarrierService" />，
     ///     载体销毁时自动清理。Entity ↔ GameObject 为二者派生——通过 <c>Entity→int→GameObject</c> 组合推导，
     ///     仅需一张 <c>GameObject → Entity</c> 查表。
     ///
@@ -217,19 +217,26 @@ namespace NexusFramework.GAS.Models
             _goToEntity.Clear();
         }
 
+        internal void RegisterCarrierIndexes()
+        {
+            // 组件均已初始化后，才把两条主链交给 Carrier 服务管理销毁清理。
+            var carriers = Architecture.GetService<ICarrierService>();
+            carriers.RegisterIndex(_entities);
+            carriers.RegisterIndex(_gameObjects);
+        }
+
         protected override void OnInit()
         {
-            // 托管进 CarrierManager：载体销毁时自动清理两条主链
-            this.RegisterCarrierIndex(_entities);
-            this.RegisterCarrierIndex(_gameObjects);
-
             // 载体与 Entity 解绑/销毁、或 Entity 被覆盖驱逐时，联动清理 GameObject 侧，保持三向一致
-            _entities.OnBindingRemoved += (carrier, _) => TeardownGameObject(carrier);
+            _entities.OnBindingRemoved += OnEntityBindingRemoved;
         }
 
         protected override void OnDeinit()
         {
             Clear();
+            _entities.OnBindingRemoved -= OnEntityBindingRemoved;
         }
+
+        private void OnEntityBindingRemoved(int carrier, Entity entity) => TeardownGameObject(carrier);
     }
 }

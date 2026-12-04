@@ -2,15 +2,16 @@
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.1.0
 
-核对基准：工作区源码 `43649f9`，两包清单 `2.0.0`；以下运行记录不代表干净宿主发布验收。
+本页分别记录 `43649f9`（两包清单 `2.0.0`）的历史证据和 [`2.1.0` 的 D015 验证记录](#d015-验证记录)。打标签前的工作区测试不等同于从发布标签安装的验收。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
 | EditMode 执行记录 | 已完成 | `43649f9`，2026-12-03，385/385；见历史执行记录。 |
 | Luban 客户端表校验记录 | 已完成 | `43649f9`，2026-12-03，Agent 报告通过；不含导出、安装或行为验收。 |
-| 干净宿主、Demo Play Mode、Player／IL2CPP 验收 | 未开始 | 未执行。 |
+| [D015 工作区验证记录](#d015-验证记录) | 已完成 | 2026-12-04：已归档编译、EditMode、独立 Core 和 Demo 的实际结果；不表示 R012 全部验收。 |
+| 干净宿主、Demo Play Mode、Player／IL2CPP 发布验收 | 未开始 | 尚未从发布标签执行；D015 工作区冒烟另列。 |
 | Luban 生成到 ASC 端到端验收 | 未开始 | 未执行，需配套运行时样例。 |
 
 ## 范围
@@ -56,6 +57,41 @@ unity command test_status
 ```
 
 等到 `completed` 再读统计和失败详情。部分编辑器用例调用生成器、写回桥接文件或创建设置资产；宜在干净工作区运行，随后检查 Git 差异。
+
+## D015 验证记录
+
+2026-12-04，Windows / Unity `2022.3.62f2c1`；测试对象为 [I002](../implementations/I002-core-service-composition.md) 对应的未发布工作区。未重跑改动前基线；上文的 385/385 属于历史版本。
+
+### 验证方式
+
+- **编译与 EditMode**：在仓库工程执行 `unity command recompile`，用 `recompile_status` 确认终态，再按[复现 EditMode](#复现-editmode)运行全量测试。收尾专项使用 `unity command run_tests --mode editor --filter NexusFramework.Core.Tests --async_tests true`，同样用 `test_status` 读取最终统计。性能夹具在计时前准备创建描述，分别测热路径判活／按值读与冷路径副本；新旧用例的耗时不可直接对比。
+- **独立 Core UPM**：在同版本 Unity 新建宿主，仅在 manifest 引用本地 Core 包，不装 GAS／Entities、不添加 `csc.rsp`。用 batchmode 的 `-executeMethod` 启动最小架构，经工厂执行默认装配，并断言 MMC `100 → 23`、非法修改不写入、Tag 层级与反查、销毁及 ID 隔离与复用。核对解析出的包、进程退出码和成功标志。仓库的 [Tests.asmdef](../../Assets/Tests/Tests.asmdef) 引用 GAS 和 Entities，在仓库筛选 Core 用例不能替代这项检查。
+- **Demo Play Mode**：打开 [EmberheartDemo](../../Assets/Demo/Scenes/EmberheartDemo.unity)，确认玩家与敌人均已建好；用 `SimulateQ()` 发起技能 `1001`，以实际执行日志和 `SimulateF1()` 的读值分别记录执行与数值，退出 Play Mode 后检查关闭日志。技能请求成功不等于伤害与消耗符合预期。
+
+### 执行结果
+
+| 阶段 | 实际结果 |
+|---|---|
+| `2.1.0` 发布包文本校验 | 在 Unity `2022.3.62f2c1` 调用 `PackageValidator.ValidateAll()`，返回空错误列表。该项不验证从 Git 标签安装。 |
+| 整合编译 | 首轮发现 Unity NUnit 不支持 `NonParallelizable`、索引扩展接收类型不匹配、Tag 索引夹具仍使用旧构造；修正后编译通过。 |
+| 首轮 EditMode | **442/443 通过**，约 309 秒。`CarrierIndexDispatchTests.FaultyIndex_DoesNotBlockOthers_AndEventStillFires` 失败；随后将销毁通知与允许复用 ID 的条件分开。 |
+| 修正后 EditMode | `NexusFramework.Tests` **460/460 通过**，失败、跳过、不确定均为 0，338.01 秒。 |
+| 收尾专项复测 | 补上 Trait 挂载提交前的实例身份复核，并增加重复挂载、ID 服务拒绝直接清理、三项基线逐一缺失、销毁回调期间句柄不可复用的用例。编译通过，`NexusFramework.Core.Tests` **318/318 通过**，失败、跳过、不确定均为 0，328.69 秒。该次是 Core 专项，不是最后一批改动后的全量复测；两组统计不能相加。 |
+| 独立 Core UPM | 首次因缺少 `JsonUtility` 编译失败；临时引用只用于隔离诊断。声明内置 JSON 模块依赖后，新宿主仅解析本地 Core 和 `com.unity.modules.jsonserialize@1.0.0`，没有使用 `csc.rsp`，退出码为 0，日志出现 `D015_CORE_ONLY_SMOKE_PASS`。 |
+| Demo Play Mode | 玩家／敌人句柄为 `1`／`2`，观察到技能 `1001` 请求、火球逻辑执行及退出时的 `Shutting down`。授予四个技能时报告参数为空，`SimulateF1()` 读出的血量、法力与火球日志不一致，仅确认启动、进入技能执行路径和退出；详见 [IS002](../issues/IS002-gas.md#demo-技能参数与输出不一致)。 |
+
+### 验收追踪
+
+| R012 验收 | 用例与覆盖范围 |
+|---|---|
+| AC-R012-01/04/05：普通装配与两类依赖 | [ArchitectureFactoryTests](../../Assets/Tests/Core/ArchitectureFactoryTests.cs) 覆盖三项基线逐一缺省、精确契约、附加必需项按架构隔离、组件依赖、冻结、启动和失败回滚；独立宿主验证仅装 Core 也能经工厂启动。未完成逐项替换服务的完整启动与关闭矩阵。 |
+| AC-R012-03：映射、发号与隔离 | [IDServiceTests](../../Assets/Tests/Core/IDServiceTests.cs) 覆盖混合分配、大 Code、冲突、两种回收入口、复用和保留域；独立宿主另检查架构间隔离。 |
+| AC-R012-02/06/07：托管回归 | [索引](../../Assets/Tests/Core/CarrierIndexTests.cs)、[Tag](../../Assets/Tests/Core/CoreTagTests.cs)、[Trait 存读](../../Assets/Tests/Core/CarrierTraitSerializationTests.cs) 覆盖销毁可见性、句柄复用时序、反查清理、精确／父级 Tag 和稳定键恢复。 |
+| AC-R012-08：读写可见性 | [MMC](../../Assets/Tests/Core/CarrierMmcTests.cs)、[可控帧夹具](../../Assets/Tests/Core/CarrierSnapshotTests.cs) 和 Base Trait 用例检查阶段顺序、失败不写入、同帧乱序、逐帧可见性及重复挂载。夹具实现 `ICarrierBatch`，复用共同执行器与真实 MMC：同帧汇总并合并同字段修改，发布前读旧值，发布后读新值并发成功事件。它不是完整 `ICarrierService`，不验证真实 Entities 调度、并发仲裁或跨实体原子性。 |
+| AC-R012-09：GAS 装配 | [GAS 冒烟](../../Assets/Tests/Smoke/GASSmokeTests.cs) 覆盖配置创建、激活、清理、无效类型和通用销毁拒绝；Demo 未达到数值正确性验收。 |
+| AC-R012-10：公开 API 迁移 | 对照 [I002 迁移表](../implementations/I002-core-service-composition.md#api-迁移与-core-示例)检查变更入口和仓库调用；未验证外部宿主的既有项目和存档。 |
+
+未执行 Player／IL2CPP、最低支持版本、旧档兼容或 R013 生产快照验证。
 
 ## Core Checks
 

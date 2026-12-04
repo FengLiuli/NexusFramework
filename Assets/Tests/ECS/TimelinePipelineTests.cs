@@ -28,7 +28,7 @@ namespace NexusFramework.GAS.Tests.ECS
         {
             _arch = new TestArchitecture();
             _arch.Initialize();
-            _arch.GetCarrierManager().RegisterType("TestUnit");
+            _arch.GetService<ICarrierService>().RegisterType("TestUnit");
             _abilityService = _arch.GetService<AbilityService>();
             _configModel = _arch.GetModel<ConfigModel>();
             var ws = _arch.GetService<WorldService>();

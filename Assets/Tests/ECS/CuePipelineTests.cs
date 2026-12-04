@@ -1,5 +1,6 @@
 using NexusFramework;
 using Unity.Collections;
+using NexusFramework.DataCarrier;
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Models;
 using NexusFramework.GAS.Services;
@@ -21,7 +22,7 @@ namespace NexusFramework.GAS.Tests.ECS
         {
             _arch = new TestArchitecture();
             _arch.Initialize();
-            _arch.GetCarrierManager().RegisterType("TestUnit");
+            _arch.GetService<ICarrierService>().RegisterType("TestUnit");
             _effectService = _arch.GetService<EffectService>();
             var ws = _arch.GetService<WorldService>();
             _em = ws.EntityManager;

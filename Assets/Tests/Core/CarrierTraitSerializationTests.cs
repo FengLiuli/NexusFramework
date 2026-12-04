@@ -12,10 +12,23 @@ namespace NexusFramework.Core.Tests
     ///     普通 Trait：有字段、无自定义构造函数。
     /// </summary>
     [Serializable]
-    public class SerializationTestTrait : DataTrait
+    public class SerializationTestTrait : DataTrait, ICarrierNumericTrait
     {
-        public int value;
+        public double value;
         public string label;
+
+        public bool TryGetValue(string key, out double result)
+        {
+            result = key == nameof(value) ? value : 0;
+            return key == nameof(value);
+        }
+
+        public bool TrySetValue(string key, double result)
+        {
+            if (key != nameof(value)) return false;
+            value = result;
+            return true;
+        }
     }
 
     /// <summary>
@@ -72,15 +85,13 @@ namespace NexusFramework.Core.Tests
     public class CarrierTraitSerializationTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
 
         [SetUp]
         public void SetUp()
         {
             TraitTypeRegistry.Clear();
-            arch = new CoreTestArchitecture();
-            arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
+            arch = CarrierTestHost.Start(out manager);
             manager.RegisterType("Test");
         }
 
@@ -94,7 +105,16 @@ namespace NexusFramework.Core.Tests
         public void SerializeAndDeserialize_RestoresTraitValues()
         {
             var id = manager.CreateCarrier("Test");
-            manager.AddTrait(id, new SerializationTestTrait { value = 42, label = "abc" });
+            Assert.That(manager.AddFixtureTrait(id, new SerializationTestTrait { value = 40, label = "abc" }), Is.True);
+
+            var copy = manager.GetTrait<SerializationTestTrait>(id);
+            Assert.That(copy, Is.Not.Null);
+            copy.value = -1; // 冷读副本不能修改服务存储。
+            Assert.That(manager.ModifyValue(id, typeof(SerializationTestTrait), nameof(SerializationTestTrait.value),
+                new[] { new CarrierModifier(CarrierModifierOperation.FinalAdd, 2) }), Is.True);
+            Assert.That(manager.TryGetValue(id, typeof(SerializationTestTrait), nameof(SerializationTestTrait.value),
+                out var currentValue), Is.True);
+            Assert.That(currentValue, Is.EqualTo(42));
 
             var json = manager.SerializeCarrier(id);
             Assert.IsNotNull(json);
@@ -110,11 +130,25 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
+        public void DuplicateTrait_DoesNotReplaceCurrentValue()
+        {
+            var id = manager.CreateCarrier("Test");
+            var type = typeof(SerializationTestTrait);
+            const string field = nameof(SerializationTestTrait.value);
+            Assert.That(manager.AddTrait<SerializationTestTrait>(id), Is.True);
+            Assert.That(manager.ModifyValue(id, type, field,
+                new[] { new CarrierModifier(CarrierModifierOperation.FinalAdd, 5) }), Is.True);
+            Assert.That(manager.AddTrait(id, type, "{\"value\":99}"), Is.False);
+            Assert.That(manager.TryGetValue(id, type, field, out var value), Is.True);
+            Assert.That(value, Is.EqualTo(5));
+        }
+
+        [Test]
         public void SerializeAndDeserialize_RestoresMultipleTraits()
         {
             var id = manager.CreateCarrier("Test");
-            manager.AddTrait(id, new SerializationTestTrait { value = 7, label = "x" });
-            manager.AddTrait(id, new SerializationTestFlagTrait { flag = true });
+            manager.AddFixtureTrait(id, new SerializationTestTrait { value = 7, label = "x" });
+            manager.AddFixtureTrait(id, new SerializationTestFlagTrait { flag = true });
 
             var json = manager.SerializeCarrier(id);
             manager.DestroyCarrier(id);
@@ -132,7 +166,7 @@ namespace NexusFramework.Core.Tests
         public void Deserialize_LegacyShortName_ResolvesViaAssemblyScan()
         {
             var id = manager.CreateCarrier("Test");
-            manager.AddTrait(id, new SerializationTestTrait { value = 11 });
+            manager.AddFixtureTrait(id, new SerializationTestTrait { value = 11 });
             var json = manager.SerializeCarrier(id);
 
             // 模拟旧存档：没有程序集限定名，只有短名
@@ -151,7 +185,7 @@ namespace NexusFramework.Core.Tests
         public void Deserialize_TraitWithoutParameterlessCtor_FallsBackToUninitializedObject()
         {
             var id = manager.CreateCarrier("Test");
-            manager.AddTrait(id, new NoDefaultCtorTrait(99));
+            manager.AddFixtureTrait(id, new NoDefaultCtorTrait(99));
 
             var json = manager.SerializeCarrier(id);
             manager.DestroyCarrier(id);
@@ -167,7 +201,7 @@ namespace NexusFramework.Core.Tests
         public void Deserialize_UnknownTraitType_KeepsCarrierAndSkipsTrait()
         {
             var id = manager.CreateCarrier("Test");
-            manager.AddTrait(id, new SerializationTestTrait { value = 1 });
+            Assert.That(manager.AddFixtureTrait(id, new SerializationTestTrait { value = 1 }), Is.True);
             var json = manager.SerializeCarrier(id);
 
             json = StripAssemblyQualifiedName(json);
@@ -177,7 +211,7 @@ namespace NexusFramework.Core.Tests
             var restored = manager.DeserializeCarrier(json);
 
             Assert.IsTrue(restored > 0, "未知 Trait 不应导致载体丢失");
-            Assert.IsNull(manager.GetTrait<SerializationTestTrait>(restored));
+            Assert.That(manager.HasTrait<SerializationTestTrait>(restored), Is.False);
         }
 
         [Test]
@@ -190,7 +224,7 @@ namespace NexusFramework.Core.Tests
             var restored = manager.DeserializeCarrier(json);
 
             Assert.IsTrue(restored > 0, "无 Trait 的载体也应能往返");
-            Assert.AreEqual(0, manager.GetAllTraits(restored).Count());
+            Assert.AreEqual(0, manager.GetTraitTypes(restored).Count());
         }
 
         [Test]
@@ -207,43 +241,38 @@ namespace NexusFramework.Core.Tests
         [Test]
         public void SerializeAndDeserialize_IdRefTrait_WritesKeyNotRuntimeId()
         {
-            var registry = new IdRegistry();
-            var definitions = registry.GetOrCreateIndex(IdRefTestTrait.Domain,
-                new KeyIndexOptions(parseNamespace: false));
-            var potionId = definitions.Intern("core:item.potion");
+            const string potionKey = "core:item.potion";
+            var definitions = arch.GetService<IIdService>();
+            var potionId = definitions.Intern(IdRefTestTrait.Domain, potionKey);
+            Assert.That(potionId, Is.Positive);
 
-            var source = new CarrierManager(registry);
-            source.RegisterType("Test");
-            var id = source.CreateCarrier("Test");
-            source.AddTrait(id, new IdRefTestTrait { definitionId = potionId, count = 3 });
-
-            var json = source.SerializeCarrier(id);
+            var id = manager.CreateCarrier("Test");
+            Assert.That(manager.AddFixtureTrait(id, new IdRefTestTrait { definitionId = potionId, count = 3 }), Is.True);
+            var json = manager.SerializeCarrier(id);
 
             Assert.IsNotNull(json);
             Assert.That(json, Does.Contain("idRefs"));
-            Assert.That(json, Does.Contain("core:item.potion"), "存档应写稳定 key");
-            Assert.That(source.GetTrait<IdRefTestTrait>(id).definitionId, Is.EqualTo(potionId),
-                "序列化后应恢复原对象");
+            Assert.That(json, Does.Contain(potionKey), "存档应写稳定 key");
+            Assert.That(manager.GetTrait<IdRefTestTrait>(id).definitionId, Is.EqualTo(potionId),
+                "序列化不应改变服务里的运行时引用");
 
-            // 新架构：先注册另一个 key，让 potion 拿到不同的运行时 id。
-            var registry2 = new IdRegistry();
-            var definitions2 = registry2.GetOrCreateIndex(IdRefTestTrait.Domain,
-                new KeyIndexOptions(parseNamespace: false));
-            definitions2.Intern("core:item.other");
-            var expectedId = definitions2.Intern("core:item.potion");
+            // 改变目标架构的注册顺序，载体类型和引用都必须通过稳定键重建。
+            using var targetArch = CarrierTestHost.Start(out var target);
+            target.RegisterType("Other");
+            var targetTypeId = target.RegisterType("Test");
+            Assert.That(targetTypeId, Is.Not.EqualTo(manager.GetTypeId("Test")));
+            var targetDefinitions = targetArch.GetService<IIdService>();
+            targetDefinitions.Intern(IdRefTestTrait.Domain, "core:item.other");
+            var expectedId = targetDefinitions.Intern(IdRefTestTrait.Domain, potionKey);
+            Assert.That(expectedId, Is.Positive.And.Not.EqualTo(potionId));
 
-            var target = new CarrierManager(registry2);
-            target.RegisterType("Test");
             var restored = target.DeserializeCarrier(json);
-
             Assert.That(restored, Is.GreaterThan(0));
+            Assert.That(target.GetCarrierTypeId(restored), Is.EqualTo(targetTypeId));
             var trait = target.GetTrait<IdRefTestTrait>(restored);
             Assert.IsNotNull(trait);
             Assert.That(trait.definitionId, Is.EqualTo(expectedId), "读档应按 key 重建新 id");
             Assert.That(trait.count, Is.EqualTo(3), "普通字段仍应恢复");
-
-            source.Dispose();
-            target.Dispose();
         }
 
         private static string StripAssemblyQualifiedName(string json)

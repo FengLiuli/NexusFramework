@@ -11,10 +11,10 @@ using UnityEngine.TestTools;
 namespace NexusFramework.Core.Tests
 {
     /// <summary>
-    ///     索引容器与 CarrierManager 索引注册表的行为契约。
+    ///     索引容器与 BaseCarrierService 索引注册表的行为契约。
     ///     对应设计文档 D005：写入三规则、引用完整性、销毁自动清理、异常隔离。
     /// </summary>
-    internal class CarrierIndexHost : ICanGetCarrier
+    internal class CarrierIndexHost : ICanManageCarrierTrait
     {
         public IArchitecture Architecture { get; set; }
     }
@@ -44,14 +44,14 @@ namespace NexusFramework.Core.Tests
     public class CarrierIndexTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
 
         [SetUp]
         public void SetUp()
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
             manager.RegisterType("Test");
         }
 
@@ -197,14 +197,14 @@ namespace NexusFramework.Core.Tests
     public class CarrierIndexReferenceIntegrityTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
 
         [SetUp]
         public void SetUp()
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
             manager.RegisterType("Test");
         }
 
@@ -261,14 +261,14 @@ namespace NexusFramework.Core.Tests
     public class CarrierGroupIndexTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
 
         [SetUp]
         public void SetUp()
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
             manager.RegisterType("Test");
         }
 
@@ -393,14 +393,14 @@ namespace NexusFramework.Core.Tests
     public class CarrierIndexRegistryTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
 
         [SetUp]
         public void SetUp()
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
         }
 
         [TearDown]
@@ -500,14 +500,14 @@ namespace NexusFramework.Core.Tests
     public class CarrierIndexDispatchTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
 
         [SetUp]
         public void SetUp()
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
             manager.RegisterType("Test");
         }
 
@@ -533,7 +533,7 @@ namespace NexusFramework.Core.Tests
 
             // 隔离机制会为故障索引记录一条错误日志——声明为预期，避免被测试框架判为未处理错误。
             LogAssert.Expect(LogType.Error,
-                new Regex(@"\[CarrierManager\] index 'faulty' OnCarrierRemoved failed: boom"));
+                new Regex(@"index 'faulty' OnCarrierRemoved failed: boom"));
 
             Assert.DoesNotThrow(() => manager.DestroyCarrier(c));
             Assert.That(faulty.RemovedCalled, Is.True, "异常索引被派发到");
@@ -558,10 +558,46 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
+        public void DestroyedCallback_SeesCleanState_AndCannotReuseHandleUntilItReturns()
+        {
+            var carriers = arch.GetService<ICarrierService>();
+            var tags = arch.GetService<ITagService>();
+            var index = new CarrierIndex<int>("destroyed-callback");
+            carriers.RegisterIndex(index);
+            var id = carriers.CreateCarrier("Test");
+            Assert.That(carriers.AddTrait<BasicInfoTrait>(id), Is.True);
+            Assert.That(tags.AddTag(id, "test.active"), Is.True);
+            index.Bind(id, 1);
+
+            var createdDuringEvent = 0;
+            var cleanDuringEvent = false;
+            using var subscription = new EventSubscription(arch.RegisterEvent<CarrierDestroyedEvent>(e =>
+            {
+                if (e.Carrier != id) return;
+                cleanDuringEvent = !carriers.IsCarrierValid(id) && !carriers.HasTrait<BasicInfoTrait>(id) &&
+                    !System.Linq.Enumerable.Contains(carriers.FindCarriersWithTrait<BasicInfoTrait>(), id) &&
+                    !tags.HasTag(id, "test.active") && index.EntryCount == 0;
+                createdDuringEvent = carriers.CreateCarrier("Test");
+            }));
+
+            Assert.That(carriers.DestroyCarrier(id), Is.True);
+            Assert.That(cleanDuringEvent, Is.True);
+            Assert.That(createdDuringEvent, Is.GreaterThan(0).And.Not.EqualTo(id));
+            Assert.That(carriers.CreateCarrier("Test"), Is.EqualTo(id));
+        }
+
+        private sealed class EventSubscription : System.IDisposable
+        {
+            private readonly IUnRegister subscription;
+            internal EventSubscription(IUnRegister subscription) => this.subscription = subscription;
+            public void Dispose() => subscription.UnRegister();
+        }
+
+        [Test]
         public void RegisterIndex_AfterShutdown_Rejected()
         {
             var index = new CarrierIndex<int>("late");
-            arch.Dispose(); // 触发 Shutdown → Deinit → Dispose
+            arch.Dispose(); // 由架构关闭并反初始化服务
 
             manager.RegisterIndex(index);
 

@@ -1,3 +1,4 @@
+using System;
 using Unity.Collections;
 using UnityEngine;
 using NexusFramework;
@@ -30,17 +31,31 @@ namespace NexusFramework.GAS.Demo
             var model = GetModel<ConfigModel>();
             DemoConfigLoader.Populate(model);
 
-            Debug.Log("[DemoArchitecture] Registering demo cues...");
-            RegisterDemoCues();
+            // CueService 已扫描 Demo 程序集；跨程序集派生时仍需注册 Demo 自带的 Cue。
+            if (GetType().Assembly != typeof(DemoGameArchitecture).Assembly)
+            {
+                Debug.Log("[DemoArchitecture] Registering demo cues...");
+                RegisterDemoCues();
+            }
 
             Debug.Log("[DemoArchitecture] Architecture initialized successfully!");
         }
 
         private void RegisterDemoCues()
         {
-            CueHelper.RegisterCue<DemoLogCue>(nameof(DemoLogCue), typeof(XParamString));
-            CueHelper.RegisterCue<DemoColorCue>(nameof(DemoColorCue), typeof(XParamFloat));
-            Debug.Log($"[DemoArchitecture] Registered cues: DemoLogCue, DemoColorCue");
+            var scannedAssembly = GetType().Assembly;
+            var registeredNames = CueHelper.GetCueTypeNames();
+            RegisterFallback<DemoLogCue>(typeof(XParamString));
+            RegisterFallback<DemoColorCue>(typeof(XParamFloat));
+
+            void RegisterFallback<T>(Type paramType) where T : GameplayCueBase
+            {
+                var name = typeof(T).Name;
+                if (registeredNames.Contains(name) && CueHelper.GetCueType(name)?.Assembly == scannedAssembly)
+                    return;
+
+                CueHelper.RegisterCue<T>(name, paramType);
+            }
         }
     }
 

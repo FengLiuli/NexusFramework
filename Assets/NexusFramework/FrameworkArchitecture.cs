@@ -14,11 +14,62 @@ namespace NexusFramework
     public class IOCContainer
     {
         private readonly Dictionary<Type, ICanInit> mInstances = new();
+        private readonly List<ICanInit> mComponents = new();
+        private readonly List<ICanInit> mStarted = new();
+        private readonly List<IBelongToArchitecture> mBound = new();
+        private bool mFrozen;
+        internal ICanInit DeinitializingComponent { get; private set; }
 
         public void Register<T>(T instance) where T : ICanInit
         {
             var key = typeof(T);
-            mInstances[key] = instance;
+            if (mFrozen) throw new InvalidOperationException("Component registrations are frozen.");
+            if (instance == null) throw new ArgumentNullException(nameof(instance));
+            if (!mInstances.TryAdd(key, instance))
+                throw new InvalidOperationException($"Contract '{key.FullName}' is already registered.");
+            if (!mComponents.Exists(component => ReferenceEquals(component, instance)))
+                mComponents.Add(instance);
+        }
+
+        internal void FreezeAndValidate(IEnumerable<Type> required, IArchitecture owner)
+        {
+            mFrozen = true;
+            foreach (var contract in required)
+                if (!mInstances.ContainsKey(contract))
+                    throw new InvalidOperationException($"Required contract '{contract.FullName}' is not registered.");
+
+            foreach (var component in mComponents)
+            {
+                if (component is IBelongToArchitecture owned && owned.Architecture != null &&
+                    !ReferenceEquals(owned.Architecture, owner))
+                    throw new InvalidOperationException($"Component '{component.GetType().FullName}' belongs to another architecture.");
+                if (component is not IComponentDependencies dependencies) continue;
+                foreach (var contract in dependencies.RequiredContracts)
+                    if (!mInstances.ContainsKey(contract))
+                        throw new InvalidOperationException($"Component '{component.GetType().FullName}' requires unregistered contract '{contract.FullName}'.");
+            }
+
+            foreach (var component in mComponents)
+                if (component is IBelongToArchitecture owned)
+                {
+                    // setter 可能在写入所有者后抛错，回滚仍需检查该组件。
+                    mBound.Add(owned);
+                    owned.Architecture = owner;
+                }
+        }
+
+        internal void Detach(IArchitecture owner, List<Exception> errors)
+        {
+            foreach (var component in mBound)
+            {
+                try
+                {
+                    if (ReferenceEquals(component.Architecture, owner)) component.Architecture = null;
+                }
+                catch (Exception error) { errors.Add(error); }
+            }
+
+            mBound.Clear();
         }
 
         public T Get<T>() where T : class, ICanInit
@@ -31,23 +82,39 @@ namespace NexusFramework
 
         public void InitAll()
         {
-            foreach (var instance in mInstances.Values)
+            foreach (var instance in mComponents)
             {
-                // 幂等：同一实例可能以多个 key 注册（如接口 + 具体类型），重复初始化会创建多份单例
-                if (instance.Initialized) continue;
+                if (mStarted.Exists(started => ReferenceEquals(instance, started))) continue;
                 instance.Init();
+                mStarted.Add(instance);
                 instance.Initialized = true;
             }
         }
 
-        public void DeInitAll()
+        public void DeInitAll() => DeInitAll(false);
+
+        internal void DeInitAll(bool reverse)
         {
-            foreach (var instance in mInstances.Values)
+            var errors = new List<Exception>();
+            if (reverse) mStarted.Reverse();
+            foreach (var instance in mStarted)
             {
-                if (!instance.Initialized) continue;
-                instance.Deinit();
-                instance.Initialized = false;
+                DeinitializingComponent = instance;
+                try { instance.Deinit(); }
+                catch (Exception error) { errors.Add(error); }
+                finally { DeinitializingComponent = null; }
+                try { instance.Initialized = false; }
+                catch (Exception error) { errors.Add(error); }
             }
+
+            mStarted.Clear();
+            if (errors.Count != 0) throw new AggregateException("Component cleanup failed.", errors);
+        }
+
+        internal void Clear()
+        {
+            mInstances.Clear();
+            mComponents.Clear();
         }
     }
 
@@ -111,25 +178,6 @@ namespace NexusFramework
     /// </summary>
     public abstract class Architecture : IArchitecture
     {
-        #region 内置CarrierManager
-
-        public ICarrierManager GetCarrierManager()
-        {
-            return mCarrierManager;
-        }
-
-        public ITagService GetTagService()
-        {
-            return mTagService;
-        }
-
-        public IdRegistry GetIdRegistry()
-        {
-            return mIdRegistry;
-        }
-
-        #endregion
-
         #region 架构标识和状态
 
         public byte ArchitectureId { get; protected set; }
@@ -143,33 +191,27 @@ namespace NexusFramework
 
         private readonly IOCContainer mContainer = new();
         private readonly TypeEventService mTypeEventService = new();
-        private readonly IdRegistry mIdRegistry;
-        private readonly CarrierManager mCarrierManager;
-        private ITagService mTagService;
-        private bool mInitialized;
+        private static readonly IReadOnlyCollection<Type> CoreRequired = Array.AsReadOnly(new[]
+        {
+            typeof(ICarrierService), typeof(ITagService), typeof(IIdService)
+        });
+        private readonly List<IdDomainAccess> mDomainAccess = new();
+        private string mTagIdDomain = IDService.CoreTagDomain;
+        private bool mRegistering;
+        private bool mTransitioning;
+        private readonly HashSet<Type> mAdditionalRequired = new();
+        private readonly Stack<Action> mStartupRollback = new();
+        internal bool IsTransitioning => mTransitioning;
+        internal bool IsDeinitializing(ICanInit component) => ReferenceEquals(mContainer.DeinitializingComponent, component);
+        internal Exception CleanupError { get; private set; }
 
         #endregion
 
         #region 构造函数
 
-        protected Architecture()
-        {
-            // 无参构造器生成默认ID（用于特殊情况）
-            ArchitectureId = 0;
-            mIdRegistry = new IdRegistry();
-            // 必须在构造函数体内创建 CarrierManager，而不能用字段初始化器：
-            // 字段初始化器先于构造函数体运行，那时 ArchitectureId 尚未赋值，会被固定为 0。
-            mCarrierManager = new CarrierManager(mIdRegistry);
-        }
+        protected Architecture() : this(0) { }
 
-        protected Architecture(byte instanceId)
-        {
-            // 带参构造器使用指定ID（推荐使用）
-            ArchitectureId = instanceId;
-            // 每个架构持有独立的 IdRegistry；Carrier 类型与实例的运行时 id 不跨架构共享。
-            mIdRegistry = new IdRegistry();
-            mCarrierManager = new CarrierManager(mIdRegistry);
-        }
+        protected Architecture(byte instanceId) => ArchitectureId = instanceId;
 
         #endregion
 
@@ -177,94 +219,119 @@ namespace NexusFramework
 
         public void Initialize()
         {
-            if (mInitialized) return;
+            if (mTransitioning || State == ArchitectureState.Initialized || State == ArchitectureState.Paused) return;
+            if (State != ArchitectureState.NotInitialized)
+                throw new InvalidOperationException("A terminated architecture cannot be initialized again.");
 
+            mTransitioning = true;
             State = ArchitectureState.Initializing;
+            try
+            {
+                SendEvent(new ArchitectureBeforeInitEvent { ArchitectureId = ArchitectureId });
 
-            // 发送初始化前事件
-            SendEvent(new ArchitectureBeforeInitEvent { ArchitectureId = ArchitectureId });
+                mRegistering = true;
+                try { RegisterComponents(); }
+                finally { mRegistering = false; }
 
-            // 注册内置CarrierManager - 明确指定接口类型
-            mContainer.Register(mCarrierManager);
+                foreach (var contract in GetAdditionalRequiredContracts()) mAdditionalRequired.Add(contract);
+                mAdditionalRequired.UnionWith(CoreRequired);
+                mContainer.FreezeAndValidate(mAdditionalRequired, this);
+                BindCoreIdDomains();
+                mContainer.InitAll();
+                OnInit();
+                OnInitialized();
+                mStartupRollback.Clear();
+                State = ArchitectureState.Initialized;
+                SendEvent(new ArchitectureAfterInitEvent { ArchitectureId = ArchitectureId });
+            }
+            catch (Exception startupError)
+            {
+                var errors = new List<Exception>();
+                while (mStartupRollback.Count != 0) TryCleanup(mStartupRollback.Pop(), errors);
+                TryCleanup(() => mContainer.DeInitAll(true), errors);
+                FinishCleanup(errors);
+                State = ArchitectureState.InitializationFailed;
+                if (errors.Count == 0) throw;
 
-            // 注入事件回调，使 CarrierManager 可以通过 Architecture 的事件系统发布事件
-            var bridge = new CarrierManagerEventBridge(this);
-            mCarrierManager.SetEventCallback(bridge);
-
-            // Tag 服务：由子类决定实现（GAS 模块覆盖为 ECS 实现）。
-            // key→slot 索引由架构的 IdRegistry 统一持有；Tag 服务只维护挂载关系。
-            // Tag 键使用点分层规则（TagKey），不套用 IdKey 的冒号命名空间解析。
-            var tagIndex = mIdRegistry.GetOrCreateIndex("core.tag", new KeyIndexOptions(parseNamespace: false));
-            mTagService = CreateTagService(tagIndex) ?? new CarrierTagService(mCarrierManager, tagIndex);
-            mCarrierManager.SetTagService(mTagService);
-            mTagService.SetEventCallback(bridge);
-            mContainer.Register(mTagService);
-
-            // 调用子类初始化
-            OnInit();
-
-            // 初始化所有已注册的Service和Model
-            InitializeRegisteredComponents();
-
-            mInitialized = true;
-
-            // 初始化完成回调——此时 Service/Model 均已就绪。
-            // 必须在 State 置位与 AfterInit 事件之前调用：订阅者收到
-            // ArchitectureAfterInitEvent 后会认为一切就绪，若此时本回调尚未执行
-            // （如 GAS 的 Tag 层级烘焙），它们会读到不完整的状态。
-            OnInitialized();
-
-            State = ArchitectureState.Initialized;
-
-            // 发送初始化后事件
-            SendEvent(new ArchitectureAfterInitEvent { ArchitectureId = ArchitectureId });
+                errors.Insert(0, startupError);
+                CleanupError = new AggregateException("Architecture startup rollback failed.", errors);
+                throw CleanupError;
+            }
+            finally { mTransitioning = false; }
         }
 
         public void Pause()
         {
-            if (State != ArchitectureState.Initialized) return;
-            
-            // 发送暂停前事件
-            SendEvent(new ArchitectureBeforePauseEvent { ArchitectureId = ArchitectureId });
-            
-            State = ArchitectureState.Paused;
-            OnPause();
+            if (mTransitioning || State != ArchitectureState.Initialized) return;
+            mTransitioning = true;
+            try
+            {
+                SendEvent(new ArchitectureBeforePauseEvent { ArchitectureId = ArchitectureId });
+                State = ArchitectureState.Paused;
+                OnPause();
+            }
+            finally { mTransitioning = false; }
         }
 
         public void Resume()
         {
-            if (State != ArchitectureState.Paused) return;
-            
-            // 发送恢复前事件
-            SendEvent(new ArchitectureBeforeResumeEvent { ArchitectureId = ArchitectureId });
-            
-            State = ArchitectureState.Initialized;
-            OnResume();
+            if (mTransitioning || State != ArchitectureState.Paused) return;
+            mTransitioning = true;
+            try
+            {
+                SendEvent(new ArchitectureBeforeResumeEvent { ArchitectureId = ArchitectureId });
+                State = ArchitectureState.Initialized;
+                OnResume();
+            }
+            finally { mTransitioning = false; }
         }
 
         public void Shutdown()
         {
-            if (State == ArchitectureState.Shutdown) return;
+            if (mTransitioning) return;
+            if (CleanupError != null)
+                throw new InvalidOperationException("Architecture cleanup previously failed.", CleanupError);
+            if (State == ArchitectureState.Shutdown || State == ArchitectureState.InitializationFailed) return;
+            if (State == ArchitectureState.NotInitialized)
+            {
+                mTypeEventService.Clear();
+                State = ArchitectureState.Shutdown;
+                return;
+            }
 
-            // 发送关闭前事件
-            SendEvent(new ArchitectureBeforeShutdownEvent { ArchitectureId = ArchitectureId });
-            
-            State = ArchitectureState.Shutting;
-            OnShutdown();
+            mTransitioning = true;
+            var errors = new List<Exception>();
+            try
+            {
+                SendEvent(new ArchitectureBeforeShutdownEvent { ArchitectureId = ArchitectureId });
+                State = ArchitectureState.Shutting;
+                TryCleanup(OnShutdown, errors);
+                TryCleanup(mContainer.DeInitAll, errors);
+                FinishCleanup(errors);
+                if (errors.Count != 0)
+                {
+                    State = ArchitectureState.ShutdownFailed;
+                    CleanupError = new AggregateException("Architecture cleanup failed.", errors);
+                    throw CleanupError;
+                }
+                State = ArchitectureState.Shutdown;
+                SendEvent(new ArchitectureAfterShutdownEvent { ArchitectureId = ArchitectureId });
+            }
+            finally { mTransitioning = false; }
+        }
 
-            // 清理所有组件
-            DeinitializeAllComponents();
+        private void FinishCleanup(List<Exception> errors)
+        {
+            mContainer.Detach(this, errors);
             mTypeEventService.Clear();
-            mTagService?.Dispose();
-            mTagService = null;
-            mCarrierManager?.Dispose();
-            mIdRegistry.Clear();
+            TryCleanup(RevokeDomainAccess, errors);
+            mContainer.Clear();
+        }
 
-            State = ArchitectureState.Shutdown;
-            mInitialized = false;
-            
-            // 发送关闭后事件
-            SendEvent(new ArchitectureAfterShutdownEvent { ArchitectureId = ArchitectureId });
+        private static void TryCleanup(Action action, List<Exception> errors)
+        {
+            try { action(); }
+            catch (Exception error) { errors.Add(error); }
         }
 
         public void Dispose()
@@ -276,19 +343,63 @@ namespace NexusFramework
 
         #region 子类重写的生命周期方法
 
-        protected abstract void OnInit();
+        protected virtual void RegisterComponents() { }
+        protected virtual IEnumerable<Type> GetAdditionalRequiredContracts() => Array.Empty<Type>();
+        protected virtual void OnInit() { }
+
+        protected void Require<TContract>() where TContract : ICanInit
+        {
+            EnsureRegistering();
+            mAdditionalRequired.Add(typeof(TContract));
+        }
+
+        protected void OnStartupRollback(Action undo)
+        {
+            if (State != ArchitectureState.Initializing || mRegistering)
+                throw new InvalidOperationException("Startup rollback actions must be registered during initialization.");
+            mStartupRollback.Push(undo ?? throw new ArgumentNullException(nameof(undo)));
+        }
 
         protected virtual void OnInitialized()
         {
         }
 
-        /// <summary>
-        ///     创建 Tag 服务实现。GAS 等模块可覆盖为 ECS 驱动的实现。
-        ///     <paramref name="tagIndex" /> 是架构的 IdRegistry 提供的 Tag key→slot 索引。
-        /// </summary>
-        protected virtual ITagService CreateTagService(KeyIndex tagIndex)
+        protected void RegisterCoreDefaults()
         {
-            return new CarrierTagService(mCarrierManager, tagIndex);
+            RegisterService<IIdService>(new IDService());
+            RegisterService<ICarrierService>(new BaseCarrierService());
+            RegisterService<ITagService>(new BaseTagService());
+        }
+
+        protected void UseTagIdDomain(string domain)
+        {
+            EnsureRegistering();
+            if (domain != IDService.CoreTagDomain && domain != IDService.GasTagDomain)
+                throw new ArgumentException("Expected a reserved tag domain.", nameof(domain));
+            mTagIdDomain = domain;
+        }
+
+        private void BindCoreIdDomains()
+        {
+            var ids = GetService<IIdService>();
+            var carrier = GetService<ICarrierService>() as IIdDomainConsumer;
+            Grant(carrier, IDService.CarrierTypeDomain);
+            Grant(carrier, IDService.CarrierInstanceDomain);
+            Grant(GetService<ITagService>() as IIdDomainConsumer, mTagIdDomain);
+
+            void Grant(IIdDomainConsumer consumer, string domain)
+            {
+                if (consumer == null) return;
+                var access = new IdDomainAccess(ids, domain);
+                mDomainAccess.Add(access);
+                consumer.BindIdDomain(ids, access);
+            }
+        }
+
+        private void RevokeDomainAccess()
+        {
+            foreach (var access in mDomainAccess) access.Revoke();
+            mDomainAccess.Clear();
         }
 
         protected virtual void OnPause()
@@ -307,33 +418,20 @@ namespace NexusFramework
 
         #region 组件注册和获取（保持原有API）
 
-        public void RegisterService<TService>(TService service) where TService : IService
-        {
-            service.Architecture = this;
-            mContainer.Register(service);
+        public void RegisterService<TService>(TService service) where TService : IService => Register(service);
+        public void RegisterModel<TModel>(TModel model) where TModel : IModel => Register(model);
+        public void RegisterUtility<TUtility>(TUtility utility) where TUtility : IUtility => Register(utility);
 
-            if (mInitialized)
-            {
-                service.Init();
-                service.Initialized = true;
-            }
+        private void Register<T>(T component) where T : ICanInit
+        {
+            EnsureRegistering();
+            mContainer.Register(component);
         }
 
-        public void RegisterModel<TModel>(TModel model) where TModel : IModel
+        private void EnsureRegistering()
         {
-            model.Architecture = this;
-            mContainer.Register(model);
-
-            if (mInitialized)
-            {
-                model.Init();
-                model.Initialized = true;
-            }
-        }
-
-        public void RegisterUtility<TUtility>(TUtility utility) where TUtility : IUtility
-        {
-            mContainer.Register(utility);
+            if (!mRegistering)
+                throw new InvalidOperationException("Components can only be registered in RegisterComponents.");
         }
 
         public TService GetService<TService>() where TService : class, IService
@@ -422,48 +520,9 @@ namespace NexusFramework
             }
         }
 
-        private void InitializeRegisteredComponents()
-        {
-            mContainer.InitAll();
-        }
-
-        private void DeinitializeAllComponents()
-        {
-            mContainer.DeInitAll();
-        }
-
         #endregion
     }
 
     #endregion
 
-    /// <summary>
-    ///     CarrierManager 事件桥接，将内部事件转发到 Architecture 的事件系统。
-    /// </summary>
-    internal class CarrierManagerEventBridge : ICarrierEventCallback
-    {
-        private readonly Architecture architecture;
-
-        internal CarrierManagerEventBridge(Architecture architecture)
-        {
-            this.architecture = architecture;
-        }
-
-        public void OnTagAdded(int carrier, string key)
-        {
-            architecture.SendEvent(new CarrierTagAddedEvent { Carrier = carrier, Key = key });
-        }
-
-        public void OnTagRemoved(int carrier, string key)
-        {
-            architecture.SendEvent(new CarrierTagRemovedEvent { Carrier = carrier, Key = key });
-        }
-
-        public void OnCarrierDestroyed(int carrier)
-        {
-            // 先清理索引再广播：订阅者在回调中反查时不应看到已销毁的载体
-            architecture.GetTagService()?.OnCarrierDestroyed(carrier);
-            architecture.SendEvent(new CarrierDestroyedEvent { Carrier = carrier });
-        }
-    }
 }

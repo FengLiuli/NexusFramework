@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace NexusFramework.DataCarrier
 {
@@ -9,27 +8,18 @@ namespace NexusFramework.DataCarrier
     ///     所有方法以 string 键与 int 槽位交互，不暴露 <see cref="RuntimeTagSlot"/>——该类型是
     ///     托管实现的内部细节，其他程序集无法构造。
     /// </summary>
-    public interface ITagService : ICanInit, IDisposable
+    public interface ITagService : IService
     {
         // ───────────────────────── 生命周期 ─────────────────────────
 
         /// <summary>
-        ///     Carrier 被销毁时由 CarrierManager 经 <see cref="ICarrierEventCallback"/> 通知。
+        ///     Carrier 被销毁时由 <see cref="ICarrierService"/> 调用。
         ///     实现方必须清理该 Carrier 的正向与反向索引残留，且对未知 Carrier 静默。
         /// </summary>
         void OnCarrierDestroyed(int carrierId);
 
-        /// <summary>
-        ///     该 Carrier 是否存在于载体管理器中。实现方应以载体管理器为准，
-        ///     不依赖"是否收到过创建通知"——反序列化会重建载体但不触发创建通知。
-        /// </summary>
+        /// <summary>该 Carrier 是否存在；以 Carrier 服务的当前读结果为准，不依赖创建事件。</summary>
         bool IsCarrierKnown(int carrierId);
-
-        /// <summary>
-        ///     注入事件回调。应与 CarrierManager 使用同一个回调实例，
-        ///     使 Tag 变更事件与载体生命周期事件走同一条广播路径。
-        /// </summary>
-        void SetEventCallback(ICarrierEventCallback callback);
 
         // ───────────────────────── ID 空间 ─────────────────────────
 

@@ -9,14 +9,14 @@ using UnityDebug = UnityEngine.Debug;
 namespace NexusFramework.Core.Tests.Performance
 {
     // ═══════════════════════════════════════════════════════════════════
-    //  CarrierManager × DataTrait 高频使用路径性能边界
+    //  BaseCarrierService × DataTrait 高频使用路径性能边界
     //
-    //  核心问题：游戏每帧对「载体 → Trait」的读写，CarrierManager
+    //  核心问题：游戏每帧对「载体 → Trait」的读写，BaseCarrierService
     //  的相关方法能撑住多大规模？
     //
     //  覆盖：
     //    ① 写入规模矩阵：载体数 × 每载体 Trait 数
-    //    ② 读取帧预算：全量遍历 GetTrait / HasTrait 一次要多久
+    //    ② 读取对照：全量冷读副本与热路径 HasTrait 的成本
     //    ③ 混合读写（90% 读 / 10% 写，模拟真实循环）
     //    ④ Add/Remove 抖动（buff、状态频繁增删）
     //    ⑤ 反查：FindCarriersWithTrait / FindCarriersWithTraits
@@ -68,8 +68,6 @@ namespace NexusFramework.Core.Tests.Performance
     [Category("Performance")]
     public class CarrierTraitHotPathTests
     {
-        private const int MaxTraits = 8;
-
         private static long _sink;
 
         private static string ResultFilePath =>
@@ -83,7 +81,7 @@ namespace NexusFramework.Core.Tests.Performance
             var dir = Path.GetDirectoryName(ResultFilePath);
             if (dir != null) Directory.CreateDirectory(dir);
             File.WriteAllText(ResultFilePath,
-                $"# CarrierManager x DataTrait hot-path perf (EditMode, Mono/Editor) {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
+                $"# BaseCarrierService x DataTrait hot-path perf (EditMode, Mono/Editor) {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
         }
 
         [OneTimeTearDown]
@@ -93,38 +91,29 @@ namespace NexusFramework.Core.Tests.Performance
             UnityDebug.Log($"[PERF] results written to {ResultFilePath}");
         }
 
-        // ── 复用实例：与真实业务一致，Trait 实例通常挂载一次、被多次读取 ──
-        private static IDataTrait[] NewTraitInstances()
+        // 测量前生成描述；计入服务创建 Trait 的成本，不计入测试准备 JSON 的成本。
+        private static (Type Type, string Json)[] NewTraitDescriptions()
         {
-            return new IDataTrait[]
+            return new[]
             {
-                new HotTrait0 { v = 0 },
-                new HotTrait1 { v = 1 },
-                new HotTrait2 { v = 2 },
-                new HotTrait3 { v = 3 },
-                new HotTrait4 { v = 4 },
-                new HotTrait5 { v = 5 },
-                new GASEntityTrait { GasEntityRaw = 0xABC },
-                new BasicInfoTrait("perf-unit", "perf description")
+                (typeof(HotTrait0), new HotTrait0 { v = 0 }.ToJson()),
+                (typeof(HotTrait1), new HotTrait1 { v = 1 }.ToJson()),
+                (typeof(HotTrait2), new HotTrait2 { v = 2 }.ToJson()),
+                (typeof(HotTrait3), new HotTrait3 { v = 3 }.ToJson()),
+                (typeof(HotTrait4), new HotTrait4 { v = 4 }.ToJson()),
+                (typeof(HotTrait5), new HotTrait5 { v = 5 }.ToJson()),
+                (typeof(GASEntityTrait), new GASEntityTrait { GasEntityRaw = 0xABC }.ToJson()),
+                (typeof(BasicInfoTrait), new BasicInfoTrait("perf-unit", "perf description").ToJson())
             };
         }
 
-        private static void AddAt(CarrierManager manager, int id, IDataTrait[] traits, int index)
+        private static void AddAt(BaseCarrierService manager, int id, (Type Type, string Json)[] traits, int index)
         {
-            switch (index)
-            {
-                case 0: manager.AddTrait(id, (HotTrait0)traits[0]); break;
-                case 1: manager.AddTrait(id, (HotTrait1)traits[1]); break;
-                case 2: manager.AddTrait(id, (HotTrait2)traits[2]); break;
-                case 3: manager.AddTrait(id, (HotTrait3)traits[3]); break;
-                case 4: manager.AddTrait(id, (HotTrait4)traits[4]); break;
-                case 5: manager.AddTrait(id, (HotTrait5)traits[5]); break;
-                case 6: manager.AddTrait(id, (GASEntityTrait)traits[6]); break;
-                case 7: manager.AddTrait(id, (BasicInfoTrait)traits[7]); break;
-            }
+            var (type, json) = traits[index];
+            manager.AddTrait(id, type, json);
         }
 
-        private static void RemoveAt(CarrierManager manager, int id, int index)
+        private static void RemoveAt(BaseCarrierService manager, int id, int index)
         {
             switch (index)
             {
@@ -139,7 +128,7 @@ namespace NexusFramework.Core.Tests.Performance
             }
         }
 
-        private static bool HasAt(CarrierManager manager, int id, int index)
+        private static bool HasAt(BaseCarrierService manager, int id, int index)
         {
             switch (index)
             {
@@ -154,38 +143,32 @@ namespace NexusFramework.Core.Tests.Performance
             }
         }
 
-        private static bool TryGetAt(CarrierManager manager, int id, int index)
+        private static int ReadCopyAt(BaseCarrierService manager, int id, int index)
         {
             switch (index)
             {
-                case 0: return manager.GetTrait<HotTrait0>(id) != null;
-                case 1: return manager.GetTrait<HotTrait1>(id) != null;
-                case 2: return manager.GetTrait<HotTrait2>(id) != null;
-                case 3: return manager.GetTrait<HotTrait3>(id) != null;
-                case 4: return manager.GetTrait<HotTrait4>(id) != null;
-                case 5: return manager.GetTrait<HotTrait5>(id) != null;
-                case 6: return manager.GetTrait<GASEntityTrait>(id) != null;
-                default: return manager.GetTrait<BasicInfoTrait>(id) != null;
+                case 0: return manager.GetTrait<HotTrait0>(id)?.v ?? 0;
+                case 1: return manager.GetTrait<HotTrait1>(id)?.v ?? 0;
+                case 2: return manager.GetTrait<HotTrait2>(id)?.v ?? 0;
+                default: return manager.GetTrait<HotTrait3>(id)?.v ?? 0;
             }
         }
 
-        private static CarrierManager NewManager(out int typeId)
+        private static CoreTestArchitecture NewManager(out int typeId, out BaseCarrierService manager)
         {
-            var manager = new CarrierManager();
-            manager.Init();
-            manager.Initialized = true;
+            var host = CarrierTestHost.Start(out manager);
             typeId = manager.RegisterType("PerfUnit");
-            return manager;
+            return host;
         }
 
-        private static int[] CreateCarriers(CarrierManager manager, int typeId, int count)
+        private static int[] CreateCarriers(BaseCarrierService manager, int typeId, int count)
         {
             var ids = new int[count];
             for (var i = 0; i < count; i++) ids[i] = manager.CreateCarrier(typeId);
             return ids;
         }
 
-        private static void AttachTraits(CarrierManager manager, int[] ids, IDataTrait[] traits, int traitCount)
+        private static void AttachTraits(BaseCarrierService manager, int[] ids, (Type Type, string Json)[] traits, int traitCount)
         {
             for (var i = 0; i < ids.Length; i++)
                 for (var t = 0; t < traitCount; t++)
@@ -199,12 +182,12 @@ namespace NexusFramework.Core.Tests.Performance
         [Test]
         public void AddTrait_CarrierCount_x_TraitCount()
         {
-            var traits = NewTraitInstances();
+            var traits = NewTraitDescriptions();
             foreach (var carriers in new[] { 10_000, 100_000 })
             {
                 foreach (var traitCount in new[] { 1, 4, 8 })
                 {
-                    var manager = NewManager(out var typeId);
+                    using var host = NewManager(out var typeId, out var manager);
                     var ids = CreateCarriers(manager, typeId, carriers);
 
                     Perf.Run($"AddTrait carriers={carriers} traits={traitCount}", carriers * traitCount, () =>
@@ -213,8 +196,6 @@ namespace NexusFramework.Core.Tests.Performance
                             for (var t = 0; t < traitCount; t++)
                                 AddAt(manager, ids[i], traits, t);
                     });
-
-                    manager.Dispose();
                 }
             }
         }
@@ -224,13 +205,13 @@ namespace NexusFramework.Core.Tests.Performance
         // ─────────────────────────────────────────────────────────────
 
         [Test]
-        public void ReadTrait_FrameBudget()
+        public void ReadTrait_ColdCopy_vs_HasTrait()
         {
-            var traits = NewTraitInstances();
+            var traits = NewTraitDescriptions();
 
             foreach (var carrierCount in new[] { 10_000, 100_000, 1_000_000 })
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var ids = CreateCarriers(manager, typeId, carrierCount);
                 AttachTraits(manager, ids, traits, 4);
 
@@ -238,13 +219,13 @@ namespace NexusFramework.Core.Tests.Performance
                 for (var w = 0; w < iterations && w < 3; w++)
                     _sink += Count(manager.FindCarriersWithTrait<HotTrait0>());
 
-                Perf.Run($"GetTrait all carriers x4 (1 pass) n={carrierCount}",
+                Perf.Run($"GetTrait cold copies x4 (1 pass) n={carrierCount}",
                     carrierCount * 4 * iterations, () =>
                     {
                         for (var k = 0; k < iterations; k++)
                             for (var i = 0; i < carrierCount; i++)
                                 for (var t = 0; t < 4; t++)
-                                    if (TryGetAt(manager, ids[i], t)) _sink++;
+                                    _sink += ReadCopyAt(manager, ids[i], t);
                     });
 
                 Perf.Run($"HasTrait all carriers x4 (1 pass) n={carrierCount}",
@@ -255,8 +236,6 @@ namespace NexusFramework.Core.Tests.Performance
                                 for (var t = 0; t < 4; t++)
                                     if (HasAt(manager, ids[i], t)) _sink++;
                     });
-
-                manager.Dispose();
             }
         }
 
@@ -270,8 +249,8 @@ namespace NexusFramework.Core.Tests.Performance
             const int carrierCount = 1_000_000;
             const int opsPerCarrier = 4;
 
-            var traits = NewTraitInstances();
-            var manager = NewManager(out var typeId);
+            var traits = NewTraitDescriptions();
+            using var host = NewManager(out var typeId, out var manager);
             var ids = CreateCarriers(manager, typeId, carrierCount);
             AttachTraits(manager, ids, traits, 4);
 
@@ -289,12 +268,10 @@ namespace NexusFramework.Core.Tests.Performance
                     else
                     {
                         for (var t = 0; t < 4; t++)
-                            if (TryGetAt(manager, id, t)) _sink++;
+                            if (HasAt(manager, id, t)) _sink++;
                     }
                 }
             });
-
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -307,8 +284,8 @@ namespace NexusFramework.Core.Tests.Performance
             const int carrierCount = 10_000;
             const int rounds = 100;
 
-            var traits = NewTraitInstances();
-            var manager = NewManager(out var typeId);
+            var traits = NewTraitDescriptions();
+            using var host = NewManager(out var typeId, out var manager);
             var ids = CreateCarriers(manager, typeId, carrierCount);
 
             Perf.Run($"Add+Remove churn n={carrierCount} rounds={rounds}", carrierCount * rounds * 2, () =>
@@ -320,8 +297,6 @@ namespace NexusFramework.Core.Tests.Performance
                         RemoveAt(manager, ids[i], 6);
                     }
             });
-
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -331,11 +306,11 @@ namespace NexusFramework.Core.Tests.Performance
         [Test]
         public void FindCarriersWithTrait_ByResultSize()
         {
-            var traits = NewTraitInstances();
+            var traits = NewTraitDescriptions();
 
             foreach (var carrierCount in new[] { 10_000, 100_000, 1_000_000 })
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var ids = CreateCarriers(manager, typeId, carrierCount);
                 AttachTraits(manager, ids, traits, 4);
 
@@ -345,8 +320,6 @@ namespace NexusFramework.Core.Tests.Performance
                     for (var k = 0; k < iterations; k++)
                         _sink += Count(manager.FindCarriersWithTrait<HotTrait0>());
                 });
-
-                manager.Dispose();
             }
         }
 
@@ -354,8 +327,8 @@ namespace NexusFramework.Core.Tests.Performance
         public void FindCarriersWithTraits_IntersectionSize()
         {
             const int carrierCount = 100_000;
-            var traits = NewTraitInstances();
-            var manager = NewManager(out var typeId);
+            var traits = NewTraitDescriptions();
+            using var host = NewManager(out var typeId, out var manager);
             var ids = CreateCarriers(manager, typeId, carrierCount);
             AttachTraits(manager, ids, traits, 4);
 
@@ -371,8 +344,6 @@ namespace NexusFramework.Core.Tests.Performance
                         _sink += Count(manager.FindCarriersWithTraits(types));
                 });
             }
-
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -383,11 +354,11 @@ namespace NexusFramework.Core.Tests.Performance
         public void DestroyCarrier_WithTraits()
         {
             const int carrierCount = 100_000;
-            var traits = NewTraitInstances();
+            var traits = NewTraitDescriptions();
 
             foreach (var traitCount in new[] { 0, 4, 8 })
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var ids = CreateCarriers(manager, typeId, carrierCount);
                 AttachTraits(manager, ids, traits, traitCount);
 
@@ -396,8 +367,6 @@ namespace NexusFramework.Core.Tests.Performance
                     for (var i = 0; i < carrierCount; i++)
                         manager.DestroyCarrier(ids[i]);
                 });
-
-                manager.Dispose();
             }
         }
 
@@ -409,12 +378,12 @@ namespace NexusFramework.Core.Tests.Performance
         public void GetAllTraits_And_GetTraitTypes()
         {
             const int carrierCount = 100_000;
-            var traits = NewTraitInstances();
-            var manager = NewManager(out var typeId);
+            var traits = NewTraitDescriptions();
+            using var host = NewManager(out var typeId, out var manager);
             var ids = CreateCarriers(manager, typeId, carrierCount);
             AttachTraits(manager, ids, traits, 8);
 
-            Perf.Run($"GetAllTraits x8 n={carrierCount}", carrierCount, () =>
+            Perf.Run($"GetAllTraits cold copies x8 n={carrierCount}", carrierCount, () =>
             {
                 for (var i = 0; i < carrierCount; i++)
                     _sink += Count(manager.GetAllTraits(ids[i]));
@@ -425,8 +394,6 @@ namespace NexusFramework.Core.Tests.Performance
                 for (var i = 0; i < carrierCount; i++)
                     _sink += Count(manager.GetTraitTypes(ids[i]));
             });
-
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -440,10 +407,8 @@ namespace NexusFramework.Core.Tests.Performance
             const int perType = 25_000;
             const int traitCount = 4;
 
-            var traits = NewTraitInstances();
-            var manager = new CarrierManager();
-            manager.Init();
-            manager.Initialized = true;
+            var traits = NewTraitDescriptions();
+            using var host = CarrierTestHost.Start(out var manager);
 
             var idsByType = new int[typeCount][];
             for (var t = 0; t < typeCount; t++)
@@ -453,13 +418,13 @@ namespace NexusFramework.Core.Tests.Performance
                 AttachTraits(manager, idsByType[t], traits, traitCount);
             }
 
-            Perf.Run($"MultiType read types={typeCount} carriers={typeCount * perType} traits={traitCount}",
+            Perf.Run($"MultiType HasTrait types={typeCount} carriers={typeCount * perType} traits={traitCount}",
                 typeCount * perType * traitCount, () =>
                 {
                     for (var t = 0; t < typeCount; t++)
                         for (var i = 0; i < perType; i++)
                             for (var k = 0; k < traitCount; k++)
-                                if (TryGetAt(manager, idsByType[t][i], k)) _sink++;
+                                if (HasAt(manager, idsByType[t][i], k)) _sink++;
                 });
 
             // 反查不受 typeId 影响，应返回全局结果
@@ -467,8 +432,6 @@ namespace NexusFramework.Core.Tests.Performance
             UnityDebug.Log($"[PERF][CHECK] MultiType FindCarriersWithTrait<HotTrait0> = {all} " +
                            $"(expected {typeCount * perType})");
             Assert.That(all, Is.EqualTo(typeCount * perType));
-
-            manager.Dispose();
         }
 
         private static long Count<T>(IEnumerable<T> source)

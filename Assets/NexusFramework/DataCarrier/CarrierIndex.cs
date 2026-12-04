@@ -21,7 +21,7 @@ namespace NexusFramework.DataCarrier
         // 仅当 TValue == int 时启用「被引用值」清理（引用完整性）。
         private static readonly bool ValueIsCarrierId = typeof(int).IsAssignableFrom(typeof(TValue));
 
-        private ICarrierManager _owner;
+        private ICarrier _owner;
 
         /// <summary>
         ///     载体失去绑定时触发（carrier = 该载体，value = 被移除的值）。涵盖全部移除路径：
@@ -42,7 +42,7 @@ namespace NexusFramework.DataCarrier
 
         public int EntryCount => _forward.Count;
 
-        void ICarrierIndexOwner.SetOwner(ICarrierManager owner) => _owner = owner;
+        void ICarrierIndexOwner.SetOwner(ICarrier owner) => _owner = owner;
 
         /// <summary>
         ///     建立映射。规则：

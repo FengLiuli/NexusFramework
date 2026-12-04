@@ -2,14 +2,14 @@
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.1.0
 
-核对基准：`core-v2.0.0` 与 `gas-v2.0.0` 均指向 `2ad11a1`；干净宿主安装未复验。
+现行版本：Core / GAS `2.1.0`。两包使用各自标签；工作区验证与 Git 标签安装分开记录。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
-| 包边界与版本契约 | 已完成 | `43649f9`：两份 package.json 与本地 `core-v2.0.0`、`gas-v2.0.0` 标签。 |
-| 验证边界 | 已完成 | `43649f9`：包校验器源码及测试记录；干净宿主安装未执行。 |
+| 包边界与版本契约 | 已完成 | `2.1.0`：两份 package.json；GAS 精确依赖 Core，Core 仅新增内置 JSON 模块。 |
+| 验证边界 | 已完成 | `2.1.0`：包文本、独立 Core 和仓库验证的边界见 [T005](../tests/T005-project-verification.md#d015-验证记录)。 |
 
 ## 范围
 
@@ -20,8 +20,8 @@
 
 | 包 | 内容与依赖 |
 |---|---|
-| [`com.nexusframework.core`](../../Assets/NexusFramework/package.json) | 架构、消息、Carrier、Trait、Identity 与 Tag；包清单无额外 UPM 依赖。 |
-| [`com.nexusframework.gas`](../../Assets/NexusFramework.GAS/package.json) | GAS 运行时和 Editor 扩展；依赖 Core `2.0.0`、Entities `1.3.15`、Mathematics `1.3.2`、Collections `2.5.7`、Burst `1.8.19`。 |
+| [`com.nexusframework.core`](../../Assets/NexusFramework/package.json) | 架构、消息、Carrier、Trait、Identity 与 Tag；依赖内置模块 `com.unity.modules.jsonserialize` `1.0.0`，不依赖 GAS 或 Entities。 |
+| [`com.nexusframework.gas`](../../Assets/NexusFramework.GAS/package.json) | GAS 运行时和 Editor 扩展；依赖 Core `2.1.0`、Entities `1.3.15`、Mathematics `1.3.2`、Collections `2.5.7`、Burst `1.8.19`。 |
 
 独立包允许只装 Core，也允许分别演进。两包的 `package.json` 声明 Unity `2022.3`、`unityRelease: 0f1`，而仓库编辑器版本由 [ProjectVersion.txt](../../ProjectSettings/ProjectVersion.txt) 固定；包声明并不是最低版本实测。`Assets/Demo`、仓库测试、发布校验器及外置 Luban 工具链不在两包子路径内。安装 GAS 时，Git 宿主需显式声明 Core 的 Git 依赖，否则只知道包名和版本的 UPM 无法推断同仓库子路径。
 

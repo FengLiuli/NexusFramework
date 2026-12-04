@@ -1,4 +1,5 @@
 using NexusFramework;
+using NexusFramework.DataCarrier;
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Models;
 using NexusFramework.GAS.Services;
@@ -21,7 +22,7 @@ namespace NexusFramework.GAS.Tests.Stress
         {
             _arch = new TestArchitecture();
             _arch.Initialize();
-            _arch.GetCarrierManager().RegisterType("TestUnit");
+            _arch.GetService<ICarrierService>().RegisterType("TestUnit");
             _effectService = _arch.GetService<EffectService>();
             _abilityService = _arch.GetService<AbilityService>();
             var ws = _arch.GetService<WorldService>();
@@ -80,7 +81,7 @@ namespace NexusFramework.GAS.Tests.Stress
             {
                 var arch = new TestArchitecture();
                 arch.Initialize();
-                arch.GetCarrierManager().RegisterType("RepUnit");
+                arch.GetService<ICarrierService>().RegisterType("RepUnit");
                 arch.CreateGASCarrier("RepUnit");
                 arch.Dispose();
             }

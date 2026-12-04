@@ -5,30 +5,23 @@ using NexusFramework.Identity;
 namespace NexusFramework.DataCarrier
 {
     /// <summary>
-    ///     TagKey 与运行时槽位的映射，以及点分层级的祖先链。
-    ///     <para>
-    ///     key→slot 映射由 <see cref="KeyIndex" /> 提供；本类型只维护 Tag 特有的祖先链。
-    ///     </para>
+    ///     TagKey 与运行时槽位的映射由 <see cref="IIdService" /> 提供。
+    ///     本类型只维护 Tag 特有的点分层级祖先链，由调用方同步访问。
     /// </summary>
     internal sealed class TagRuntimeIndex
     {
-        private readonly KeyIndex mIndex;
+        private readonly IIdService mIds;
+        private readonly IdDomainAccess mAccess;
         private readonly Dictionary<int, int[]> mAncestorsBySlot = new Dictionary<int, int[]>();
 
-        public TagRuntimeIndex()
-            : this(new KeyIndex("core.tag", new KeyIndexOptions(parseNamespace: false)))
+        public TagRuntimeIndex(IIdService ids, IdDomainAccess access)
         {
-        }
-
-        public TagRuntimeIndex(KeyIndex index)
-        {
-            mIndex = index ?? throw new ArgumentNullException(nameof(index));
+            mIds = ids ?? throw new ArgumentNullException(nameof(ids));
+            mAccess = access ?? throw new ArgumentNullException(nameof(access));
         }
 
         /// <summary>
-        ///     键转槽位；已存在则复用。注册失败（KeyIndex 拒绝或容量耗尽）时返回
-        ///     <see cref="RuntimeTagSlot" /> 的默认值（Value = 0），调用方必须用
-        ///     <see cref="TryIntern" /> 判定成功，不要把 0 当作有效槽位。
+        ///     键转槽位；已存在则复用。注册失败时返回默认槽位（Value = 0）。
         /// </summary>
         public RuntimeTagSlot Intern(string key)
         {
@@ -41,7 +34,7 @@ namespace NexusFramework.DataCarrier
             slot = default;
 
             var normalizedKey = TagKey.Normalize(key);
-            var id = mIndex.Intern(normalizedKey);
+            var id = mIds.Intern(mAccess.Domain, normalizedKey, mAccess);
             if (id <= 0)
                 return false;
 
@@ -53,15 +46,30 @@ namespace NexusFramework.DataCarrier
         public bool TryGetSlot(string key, out RuntimeTagSlot slot)
         {
             slot = default;
-            if (string.IsNullOrWhiteSpace(key))
-                return false;
-
-            var normalizedKey = TagKey.Normalize(key);
-            if (!mIndex.TryGet(normalizedKey, out var id))
+            if (!TryNormalizeKey(key, out var normalizedKey) ||
+                !mIds.TryGetId(mAccess.Domain, normalizedKey, out var id))
                 return false;
 
             slot = new RuntimeTagSlot(id);
             return true;
+        }
+
+        /// <summary>空键与含空段的键视为无效。</summary>
+        public static bool TryNormalizeKey(string key, out string normalized)
+        {
+            normalized = null;
+            if (string.IsNullOrWhiteSpace(key))
+                return false;
+
+            try
+            {
+                normalized = TagKey.Normalize(key);
+                return true;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -70,13 +78,13 @@ namespace NexusFramework.DataCarrier
         public bool TryGetSlot(int slotValue, out RuntimeTagSlot slot)
         {
             slot = new RuntimeTagSlot(slotValue);
-            return mIndex.IsAlive(slotValue);
+            return mIds.IsAlive(mAccess.Domain, slotValue);
         }
 
         public string GetKey(RuntimeTagSlot slot)
         {
-            if (!mIndex.TryGetKey(slot.Value, out var key))
-                throw new ArgumentException("Runtime tag slot does not belong to this carrier manager.", nameof(slot));
+            if (!mIds.TryGetKey(mAccess.Domain, slot.Value, out var key))
+                throw new ArgumentException("Runtime tag slot does not belong to this tag domain.", nameof(slot));
 
             return key;
         }
@@ -96,16 +104,9 @@ namespace NexusFramework.DataCarrier
             return false;
         }
 
-        /// <summary>只清本类型维护的祖先链，不动外部注入的 key→slot 索引。</summary>
+        /// <summary>只清本类型维护的祖先链，不修改 ID 域。</summary>
         public void ClearAncestors()
         {
-            mAncestorsBySlot.Clear();
-        }
-
-        /// <summary>清空索引与祖先链。仅当本类型拥有该索引时使用。</summary>
-        public void Clear()
-        {
-            mIndex.Clear();
             mAncestorsBySlot.Clear();
         }
 
@@ -118,11 +119,14 @@ namespace NexusFramework.DataCarrier
             var ancestors = new List<int>(segments.Length - 1);
             for (var i = 1; i < segments.Length; i++)
             {
-                var ancestorId = mIndex.Intern(string.Join(".", segments, 0, i));
-                // 祖先注册失败（容量耗尽）时跳过，不要把 0 写进祖先链——
-                // 否则 MatchesOrIsAncestor 会把无效槽位当成命中。
-                if (ancestorId > 0)
-                    ancestors.Add(ancestorId);
+                var ancestorId = mIds.Intern(mAccess.Domain, string.Join(".", segments, 0, i), mAccess);
+                // 跳过注册失败的前缀；成功的隐式祖先也要能匹配它自己的前缀。
+                if (ancestorId <= 0)
+                    continue;
+
+                if (!mAncestorsBySlot.ContainsKey(ancestorId))
+                    mAncestorsBySlot.Add(ancestorId, ancestors.ToArray());
+                ancestors.Add(ancestorId);
             }
 
             mAncestorsBySlot[id] = ancestors.ToArray();

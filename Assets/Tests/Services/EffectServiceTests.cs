@@ -20,7 +20,7 @@ namespace NexusFramework.GAS.Tests.Services
         {
             _arch = new TestArchitecture();
             _arch.Initialize();
-            _arch.GetCarrierManager().RegisterType("TestUnit");
+            _arch.GetService<ICarrierService>().RegisterType("TestUnit");
             _service = _arch.GetService<EffectService>();
             _em = _arch.GetService<WorldService>().EntityManager;
         }

@@ -13,7 +13,7 @@ namespace NexusFramework.Core.Tests.Performance
     //  覆盖：
     //    ① Trait 自身：TraitTypeName / ToJson / FromJson / Clone
     //    ② 字段规模对序列化成本的影响（字符串长度、集合大小）
-    //    ③ 聚合路径：CarrierManager.SerializeCarrier / DeserializeCarrier
+    //    ③ 聚合路径：BaseCarrierService.SerializeCarrier / DeserializeCarrier
     //    ④ 存档路径：SaveToFile / LoadFromFile
     //    ⑤ ScriptableObjectDataTrait.Clone（Unity 对象创建成本）
     //
@@ -93,13 +93,11 @@ namespace NexusFramework.Core.Tests.Performance
             UnityDebug.Log($"[PERF] results written to {ResultFilePath}");
         }
 
-        private static CarrierManager NewManager(out int typeId)
+        private static CoreTestArchitecture NewManager(out int typeId, out BaseCarrierService manager)
         {
-            var manager = new CarrierManager();
-            manager.Init();
-            manager.Initialized = true;
+            var host = CarrierTestHost.Start(out manager);
             typeId = manager.RegisterType("PerfUnit");
-            return manager;
+            return host;
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -271,26 +269,23 @@ namespace NexusFramework.Core.Tests.Performance
         private const int TraitsPerCarrier = 4;
 
         private static int[] CreateCarriersWithTraits(
-            CarrierManager manager, int typeId, int count, out string[] json)
+            BaseCarrierService manager, int typeId, int count, out string[] json)
         {
             var ids = new int[count];
             json = new string[count];
-            var shared = new IDataTrait[]
-            {
-                new PerfSmallTrait { value = 1 },
-                new PerfMediumTrait(),
-                new PerfLargeTrait(),
-                new PerfStringTrait { text = "payload" }
-            };
+            var small = new PerfSmallTrait { value = 1 }.ToJson();
+            var medium = new PerfMediumTrait().ToJson();
+            var large = new PerfLargeTrait().ToJson();
+            var text = new PerfStringTrait { text = "payload" }.ToJson();
 
             for (var i = 0; i < count; i++)
             {
                 var id = manager.CreateCarrier(typeId);
                 ids[i] = id;
-                manager.AddTrait(id, (PerfSmallTrait)shared[0]);
-                manager.AddTrait(id, (PerfMediumTrait)shared[1]);
-                manager.AddTrait(id, (PerfLargeTrait)shared[2]);
-                manager.AddTrait(id, (PerfStringTrait)shared[3]);
+                manager.AddTrait(id, typeof(PerfSmallTrait), small);
+                manager.AddTrait(id, typeof(PerfMediumTrait), medium);
+                manager.AddTrait(id, typeof(PerfLargeTrait), large);
+                manager.AddTrait(id, typeof(PerfStringTrait), text);
                 json[i] = manager.SerializeCarrier(id);
             }
 
@@ -302,7 +297,7 @@ namespace NexusFramework.Core.Tests.Performance
         {
             foreach (var n in new[] { 1_000, 10_000, 100_000 })
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var ids = CreateCarriersWithTraits(manager, typeId, n, out var json);
 
                 var totalJsonBytes = 0L;
@@ -315,7 +310,6 @@ namespace NexusFramework.Core.Tests.Performance
                 });
 
                 UnityDebug.Log($"[PERF][SIZE] SerializeCarrier n={n} avgJson={totalJsonBytes / n} B/carrier");
-                manager.Dispose();
             }
         }
 
@@ -324,12 +318,16 @@ namespace NexusFramework.Core.Tests.Performance
         {
             foreach (var n in new[] { 1_000, 10_000, 100_000 })
             {
-                var source = NewManager(out var typeId);
-                CreateCarriersWithTraits(source, typeId, n, out var json);
-                source.Dispose();
+                string[] json;
+                int typeId;
+                using (NewManager(out typeId, out var source))
+                    CreateCarriersWithTraits(source, typeId, n, out json);
 
-                var target = NewManager(out var typeId2);
-                Assert.That(typeId2, Is.EqualTo(typeId), "两侧类型 ID 必须一致");
+                // 目标架构故意先注册其他类型，确保读档依赖稳定类型键。
+                using var targetHost = CarrierTestHost.Start(out var target);
+                target.RegisterType("OtherPerfUnit");
+                var targetTypeId = target.RegisterType("PerfUnit");
+                Assert.That(targetTypeId, Is.Not.EqualTo(typeId));
 
                 Perf.Run($"DeserializeCarrier n={n}", n, () =>
                 {
@@ -341,7 +339,6 @@ namespace NexusFramework.Core.Tests.Performance
                 UnityDebug.Log($"[PERF][CHECK] DeserializeCarrier n={n}: " +
                                $"carriers={target.TotalCarrierCount} traits={target.TotalTraitCount} " +
                                $"(expected traits={n * TraitsPerCarrier})");
-                target.Dispose();
             }
         }
 
@@ -354,7 +351,7 @@ namespace NexusFramework.Core.Tests.Performance
         {
             foreach (var n in new[] { 1_000, 10_000 })
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 CreateCarriersWithTraits(manager, typeId, n, out _);
 
                 var path = Path.Combine(Path.GetDirectoryName(ResultFilePath) ?? ".", $"datatrait-save-{n}.json");
@@ -363,14 +360,11 @@ namespace NexusFramework.Core.Tests.Performance
                 var fileSize = new FileInfo(path).Length;
                 UnityDebug.Log($"[PERF][SIZE] SaveToFile n={n}: {fileSize / 1024.0:F1} KB");
 
-                var target = NewManager(out _);
+                using var targetHost = NewManager(out _, out var target);
                 Perf.Run($"LoadFromFile n={n}", 1, () => target.LoadFromFile(path));
 
                 UnityDebug.Log($"[PERF][CHECK] LoadFromFile n={n}: carriers={target.TotalCarrierCount} " +
                                $"traits={target.TotalTraitCount}");
-
-                target.Dispose();
-                manager.Dispose();
             }
         }
     }

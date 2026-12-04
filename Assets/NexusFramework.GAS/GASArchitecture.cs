@@ -19,19 +19,15 @@ namespace NexusFramework.GAS
 
         protected virtual IConfigLoader CreateConfigLoader() => new JsonConfigLoader();
 
-        /// <summary>
-        ///     GAS 模式下 Tag 由 ECS 承载，因此覆盖基类的托管实现。
-        ///     Tag id 来自配置表 Code，使用独立的 <c>gas.tag</c> 域，不与 Core Tag 共享编号。
-        /// </summary>
-        protected override ITagService CreateTagService(KeyIndex _)
+        protected override void RegisterComponents()
         {
-            var gasTagIndex = GetIdRegistry().GetOrCreateIndex("gas.tag",
-                new KeyIndexOptions(parseNamespace: false));
-            return new EcsTagService(this, gasTagIndex);
-        }
+            RegisterService<IIdService>(new IDService());
+            // 已绑定的载体须通过 DestroyGASCarrier 先清理 ECS 资源。
+            RegisterService<ICarrierService>(new BaseCarrierService(
+                id => GetModel<GASEntityMapModel>()?.ContainsCarrier(id) != true));
+            RegisterService<ITagService>(new EcsTagService());
+            UseTagIdDomain("gas.tag");
 
-        protected override void OnInit()
-        {
             RegisterModel(new GASEntityMapModel());
             RegisterModel(new ConfigModel());
             RegisterService(new WorldService());
@@ -45,16 +41,19 @@ namespace NexusFramework.GAS
         }
 
         /// <summary>
-        ///     配置装载完毕后烘焙 Tag 层级。此时 ConfigModel 已填充、WorldService 已就绪。
+        ///     组件就绪后接线载体索引，并按已装载的配置烘焙 Tag 层级。
         /// </summary>
         protected override void OnInitialized()
         {
-            (GetTagService() as EcsTagService)?.RebuildTagMap();
+            GetModel<GASEntityMapModel>().RegisterCarrierIndexes();
+            (GetService<ITagService>() as EcsTagService)?.BakeTagMap();
         }
 
         public int CreateGASCarrier(string typeName, GameObject go = null)
         {
-            var carrierId = GetCarrierManager().CreateCarrier(typeName);
+            var carrierId = GetService<ICarrierService>().CreateCarrier(typeName);
+            if (carrierId == 0) return 0;
+
             var worldService = this.GetService<WorldService>();
             var entity = worldService.EntityManager.CreateEntity();
             worldService.SetupGASEntity(entity);
@@ -70,12 +69,14 @@ namespace NexusFramework.GAS
         /// <summary>
         /// 创建 Carrier + ECS Entity，并从 ConfigModel 读取 ASC 配置自动初始化。
         /// 等级、标签、属性集、技能授予一步完成。
-        /// 当 ascId 不存在时，返回骨架 Entity（无标签/属性/技能），不抛异常。
+        /// Core 创建失败时返回 0，不创建 Entity；ascId 不存在时返回骨架 Entity。
         /// </summary>
         public int CreateGASCarrier(string typeName, int ascId, GameObject go = null)
         {
             // 1. 搭骨架（复用基础重载）
             var carrierId = CreateGASCarrier(typeName, go);
+            if (carrierId == 0) return 0;
+
             var entity = this.GetModel<GASEntityMapModel>().GetGASEntity(carrierId);
 
             // 2. 读取 ASC 配置
@@ -182,7 +183,7 @@ namespace NexusFramework.GAS
                 }
             }
 
-            GetCarrierManager().DestroyCarrier(carrierId);
+            GetService<ICarrierService>().DestroyCarrier(carrierId);
         }
 
         protected override void OnShutdown()

@@ -1,6 +1,10 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
 using System.Text.RegularExpressions;
-using NexusFramework;
 using NexusFramework.DataCarrier;
+using NexusFramework.Identity;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -18,9 +22,7 @@ namespace NexusFramework.Core.Tests
 
         public override string ArchitectureType => "FactoryTest";
 
-        protected override void OnInit()
-        {
-        }
+        protected override void RegisterComponents() => RegisterCoreDefaults();
     }
 
     /// <summary>
@@ -160,7 +162,7 @@ namespace NexusFramework.Core.Tests
         public void Carrier_UsesRuntimeId_FromManagerAllocator()
         {
             var arch = ArchitectureFactory.CreateArchitecture("FactoryTest", 7);
-            var manager = (CarrierManager)arch.GetCarrierManager();
+            var manager = arch.GetService<ICarrierService>();
             manager.RegisterType("Test");
 
             var carrier = manager.CreateCarrier("Test");
@@ -176,8 +178,8 @@ namespace NexusFramework.Core.Tests
             var a = ArchitectureFactory.CreateArchitecture("FactoryTest", 3);
             var b = ArchitectureFactory.CreateArchitecture("FactoryTest", 4);
 
-            var managerA = (CarrierManager)a.GetCarrierManager();
-            var managerB = (CarrierManager)b.GetCarrierManager();
+            var managerA = a.GetService<ICarrierService>();
+            var managerB = b.GetService<ICarrierService>();
             managerA.RegisterType("Test");
             managerB.RegisterType("Test");
 
@@ -194,7 +196,7 @@ namespace NexusFramework.Core.Tests
         public void Restart_OldCarrierIdsAreInvalid()
         {
             var a = ArchitectureFactory.CreateArchitecture("FactoryTest", 5);
-            var managerA = (CarrierManager)a.GetCarrierManager();
+            var managerA = a.GetService<ICarrierService>();
             managerA.RegisterType("Test");
             var oldId = managerA.CreateCarrier("Test");
             Assert.That(oldId, Is.EqualTo(1));
@@ -202,12 +204,624 @@ namespace NexusFramework.Core.Tests
             ArchitectureFactory.DestroyArchitecture(a.ArchitectureId);
 
             var b = ArchitectureFactory.CreateArchitecture("FactoryTest", 5);
-            var managerB = (CarrierManager)b.GetCarrierManager();
+            var managerB = b.GetService<ICarrierService>();
             managerB.RegisterType("Test");
 
             Assert.That(managerA.IsCarrierValid(oldId), Is.False, "架构关闭后旧 id 必须失效");
             Assert.That(managerB.IsCarrierValid(oldId), Is.False, "新架构不得沿用旧 id");
             Assert.That(managerB.CreateCarrier("Test"), Is.EqualTo(1), "新架构从 1 重新发号");
+        }
+    }
+
+    [TestFixture]
+    public class ArchitectureCompositionTests
+    {
+        private const string FactoryType = "CompositionTest";
+
+        [SetUp]
+        public void SetUp()
+        {
+            ArchitectureFactory.Reset();
+            ArchitectureFactory.RegisterArchitecture<TestArchitecture>(FactoryType);
+        }
+
+        [TearDown]
+        public void TearDown() => ArchitectureFactory.Reset();
+
+        [Test]
+        public void CoreDefaults_AreNotInstalledImplicitly()
+        {
+            var service = new TestService();
+            using var architecture = new TestArchitecture
+            {
+                InstallCoreDefaults = false,
+                Assemble = a =>
+                {
+                    Assert.That(a.GetService<ICarrierService>(), Is.Null);
+                    Assert.That(a.GetService<ITagService>(), Is.Null);
+                    Assert.That(a.GetService<IIdService>(), Is.Null);
+                    a.RegisterService(service);
+                }
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(architecture.Initialize);
+
+            Assert.That(error.Message, Does.Contain(nameof(ICarrierService))
+                .Or.Contain(nameof(ITagService)).Or.Contain(nameof(IIdService)));
+            Assert.That(service.InitCount, Is.Zero);
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.InitializationFailed));
+        }
+
+        [TestCase(typeof(ICarrierService))]
+        [TestCase(typeof(ITagService))]
+        [TestCase(typeof(IIdService))]
+        public void EachCoreContract_IsRequiredBeforeInitialization(Type missingContract)
+        {
+            var component = new TestService();
+            using var architecture = new TestArchitecture
+            {
+                InstallCoreDefaults = false,
+                Assemble = a =>
+                {
+                    if (missingContract != typeof(ICarrierService))
+                        a.RegisterService<ICarrierService>(new BaseCarrierService());
+                    if (missingContract != typeof(ITagService))
+                        a.RegisterService<ITagService>(new BaseTagService());
+                    if (missingContract != typeof(IIdService))
+                        a.RegisterService<IIdService>(new IDService());
+                    a.RegisterService(component);
+                },
+                Start = () => Assert.Fail("Architecture OnInit must not run for invalid composition.")
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(architecture.Initialize);
+            Assert.That(error.Message, Does.Contain(missingContract.FullName));
+            Assert.That(component.InitCount, Is.Zero);
+        }
+
+        [Test]
+        public void Factory_PublishesAfterInit_BeforeRegisteringInstance()
+        {
+            var calls = new List<string>();
+            var service = new TestService { Start = () => calls.Add("Component.Init") };
+            IArchitecture duringAfterInit = null;
+            TestService serviceDuringOnInit = null;
+            var stateDuringAfterInit = ArchitectureState.NotInitialized;
+            byte afterInitId = 0;
+            bool occupiedDuringAfterInit = false;
+            IArchitecture duplicate = null;
+            LogAssert.Expect(LogType.Warning, new Regex(@"架构ID 1 被重复保留"));
+            LogAssert.Expect(LogType.Error, new Regex(@"架构ID 1 已被占用"));
+
+            var created = CreateFromFactory(a =>
+            {
+                a.Assemble = architecture =>
+                {
+                    calls.Add("RegisterComponents");
+                    architecture.RegisterService(service);
+                };
+                a.Start = () =>
+                {
+                    serviceDuringOnInit = a.GetService<TestService>();
+                    calls.Add("OnInit");
+                };
+                a.Ready = () => calls.Add("OnInitialized");
+                a.RegisterEvent<ArchitectureBeforeInitEvent>(_ => calls.Add("BeforeInit"));
+                a.RegisterEvent<ArchitectureAfterInitEvent>(e =>
+                {
+                    calls.Add("AfterInit");
+                    afterInitId = e.ArchitectureId;
+                    stateDuringAfterInit = a.State;
+                    duringAfterInit = ArchitectureFactory.GetArchitecture(a.ArchitectureId);
+                    ArchitectureFactory.ReleaseId(afterInitId);
+                    occupiedDuringAfterInit = ArchitectureFactory.IsIdOccupied(afterInitId);
+                    ArchitectureFactory.ReserveId(afterInitId);
+                    ArchitectureFactory.ReleaseId(afterInitId);
+                    duplicate = CreateFromFactory(null, afterInitId);
+                });
+            });
+
+            Assert.That(calls, Is.EqualTo(new[]
+            {
+                "BeforeInit", "RegisterComponents", "Component.Init", "OnInit", "OnInitialized", "AfterInit"
+            }));
+            Assert.That(serviceDuringOnInit, Is.SameAs(service));
+            Assert.That(stateDuringAfterInit, Is.EqualTo(ArchitectureState.Initialized));
+            Assert.That(duringAfterInit, Is.Null);
+            Assert.That(occupiedDuringAfterInit, Is.True);
+            Assert.That(duplicate, Is.Null);
+            Assert.That(created, Is.Not.Null);
+            Assert.That(afterInitId, Is.EqualTo(created.ArchitectureId));
+            Assert.That(ArchitectureFactory.GetArchitecture(created.ArchitectureId), Is.SameAs(created));
+            Assert.That(created.GetService<ICarrierService>(), Is.Not.Null);
+            Assert.That(created.GetService<ITagService>(), Is.Not.Null);
+            Assert.That(created.GetService<IIdService>(), Is.Not.Null);
+        }
+
+        [Test]
+        public void Composition_RejectsDuplicateKeys_AndFreezesBeforeComponentInit()
+        {
+            var rejected = new TestService();
+            var selected = new TestService();
+            using var architecture = new TestArchitecture();
+            architecture.Assemble = a =>
+            {
+                a.RegisterService<IPrimaryTestService>(selected);
+                Assert.Throws<InvalidOperationException>(() => a.RegisterService<IPrimaryTestService>(rejected));
+            };
+            selected.Start = RejectFrozenChanges;
+            architecture.Start = RejectFrozenChanges;
+
+            architecture.Initialize();
+            RejectFrozenChanges();
+
+            Assert.That(architecture.GetService<IPrimaryTestService>(), Is.SameAs(selected));
+            Assert.That(architecture.GetService<ISecondaryTestService>(), Is.Null);
+            Assert.That(architecture.GetService<TestService>(), Is.Null, "查找只能命中显式注册键");
+            Assert.That(selected.InitCount, Is.EqualTo(1));
+            Assert.That(rejected.InitCount, Is.Zero);
+
+            void RejectFrozenChanges()
+            {
+                Assert.Throws<InvalidOperationException>(() => architecture.RegisterService<ISecondaryTestService>(rejected));
+                Assert.Throws<InvalidOperationException>(architecture.RequirePrimaryService);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AdditionalRequirements_ArePerInstance_AndMatchExactKeys(bool requireDuringAssembly)
+        {
+            var wrongKey = new TestService();
+            using var missing = CreateWithRequirement(a => a.RegisterService(wrongKey));
+            using var unrelated = new TestArchitecture();
+            var matching = new TestService();
+            using var complete = CreateWithRequirement(a => a.RegisterService<IPrimaryTestService>(matching));
+
+            var error = Assert.Throws<InvalidOperationException>(missing.Initialize);
+            Assert.That(error.Message, Does.Contain(nameof(IPrimaryTestService)));
+            Assert.That(wrongKey.InitCount, Is.Zero);
+
+            unrelated.Initialize();
+            complete.Initialize();
+
+            Assert.That(unrelated.State, Is.EqualTo(ArchitectureState.Initialized));
+            Assert.That(unrelated.GetService<IPrimaryTestService>(), Is.Null);
+            Assert.That(complete.State, Is.EqualTo(ArchitectureState.Initialized));
+            Assert.That(matching.InitCount, Is.EqualTo(1));
+
+            TestArchitecture CreateWithRequirement(Action<TestArchitecture> register) => new()
+            {
+                AdditionalRequirements = requireDuringAssembly ? Array.Empty<Type>() : new[] { typeof(IPrimaryTestService) },
+                Assemble = a =>
+                {
+                    if (requireDuringAssembly) a.RequirePrimaryService();
+                    register(a);
+                }
+            };
+        }
+
+        [Test]
+        public void ComponentDependencies_AreValidatedBeforeInitialization_ByExactKey()
+        {
+            var dependent = new TestService { RequiredContracts = new[] { typeof(ISecondaryTestService) } };
+            var independent = new TestService();
+            using var missing = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    a.RegisterService(independent);
+                    a.RegisterService<IPrimaryTestService>(dependent);
+                }
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(missing.Initialize);
+
+            Assert.That(error.Message, Does.Contain(typeof(TestService).FullName).And.Contain(nameof(ISecondaryTestService)));
+            Assert.That(dependent.InitCount, Is.Zero);
+            Assert.That(independent.InitCount, Is.Zero);
+
+            var provided = new TestService();
+            var ready = new TestService { RequiredContracts = dependent.RequiredContracts };
+            using var complete = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    a.RegisterService<IPrimaryTestService>(ready);
+                    a.RegisterService<ISecondaryTestService>(provided);
+                }
+            };
+
+            complete.Initialize();
+
+            Assert.That(ready.InitCount, Is.EqualTo(1));
+            Assert.That(provided.InitCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SameComponentUnderTwoKeys_UsesOwnedLifecycle_NotInitializedFlag()
+        {
+            var service = new TestService { Initialized = true };
+            using var architecture = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    a.RegisterService<IPrimaryTestService>(service);
+                    a.RegisterService<ISecondaryTestService>(service);
+                }
+            };
+
+            architecture.Initialize();
+            Assert.That(architecture.GetService<IPrimaryTestService>(), Is.SameAs(service));
+            Assert.That(architecture.GetService<ISecondaryTestService>(), Is.SameAs(service));
+            Assert.That(service.InitCount, Is.EqualTo(1));
+            Assert.That(service.Architecture, Is.SameAs(architecture));
+
+            service.Initialized = false;
+            service.Stop = () => Assert.That(service.Architecture, Is.SameAs(architecture));
+            architecture.Shutdown();
+
+            Assert.That(service.DeinitCount, Is.EqualTo(1));
+            Assert.That(service.Architecture, Is.Null);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Factory_ComponentInitFails_CleansOnlySuccessfulComponents_AndReleasesId(bool useFixedId)
+        {
+            const string failure = "Startup component failed.";
+            var initAttempts = new List<TestService>();
+            var cleanedUp = new List<TestService>();
+            var components = new[] { CreateComponent(), CreateComponent(), CreateComponent() };
+            var architectureCallbacks = new List<string>();
+            TestArchitecture failed = null;
+            byte? fixedId = useFixedId ? (byte)7 : null;
+
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(failure)));
+            var result = CreateFromFactory(a =>
+            {
+                failed = a;
+                a.Assemble = architecture =>
+                {
+                    architecture.RegisterService<IPrimaryTestService>(components[0]);
+                    architecture.RegisterService<ISecondaryTestService>(components[1]);
+                    architecture.RegisterService(components[2]);
+                };
+                a.Start = () => architectureCallbacks.Add("OnInit");
+                a.Ready = () => architectureCallbacks.Add("OnInitialized");
+                a.RegisterEvent<ArchitectureAfterInitEvent>(_ => architectureCallbacks.Add("AfterInit"));
+            }, fixedId);
+
+            var id = fixedId ?? 1;
+            Assert.That(result, Is.Null);
+            Assert.That(failed, Is.Not.Null);
+            Assert.That(failed.State, Is.EqualTo(ArchitectureState.InitializationFailed));
+            Assert.That(architectureCallbacks, Is.Empty);
+            Assert.That(initAttempts, Has.Count.EqualTo(2));
+            Assert.That(initAttempts[1], Is.Not.SameAs(initAttempts[0]));
+            Assert.That(cleanedUp, Is.EqualTo(new[] { initAttempts[0] }));
+            foreach (var component in components) Assert.That(component.Architecture, Is.Null);
+            Assert.That(ArchitectureFactory.GetArchitecture(id), Is.Null);
+            Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.False);
+
+            var replacement = CreateFromFactory(null, fixedId);
+            Assert.That(replacement, Is.Not.Null);
+            Assert.That(replacement.ArchitectureId, Is.EqualTo(id));
+
+            TestService CreateComponent()
+            {
+                var component = new TestService { Initialized = true };
+                component.Start = () =>
+                {
+                    initAttempts.Add(component);
+                    if (initAttempts.Count == 2) throw new InvalidOperationException(failure);
+                };
+                component.Stop = () => cleanedUp.Add(component);
+                return component;
+            }
+        }
+
+        [Test]
+        public void StartupRollback_ReversesHookSideEffects_WhenOnInitializedFails()
+        {
+            var externalResources = new List<string>();
+            var undoOrder = new List<string>();
+            var service = new TestService();
+            using var architecture = new TestArchitecture { Assemble = a => a.RegisterService(service) };
+            var failure = new InvalidOperationException("Late initialization failed.");
+            architecture.Start = () => Acquire("OnInit");
+            architecture.Ready = () =>
+            {
+                Acquire("OnInitialized");
+                throw failure;
+            };
+
+            Assert.That(Assert.Throws<InvalidOperationException>(architecture.Initialize), Is.SameAs(failure));
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.InitializationFailed));
+            Assert.That(externalResources, Is.Empty);
+            Assert.That(undoOrder, Is.EqualTo(new[] { "OnInitialized", "OnInit" }));
+            Assert.That(service.DeinitCount, Is.EqualTo(1));
+
+            void Acquire(string name)
+            {
+                externalResources.Add(name);
+                architecture.UndoOnFailure(() =>
+                {
+                    externalResources.Remove(name);
+                    undoOrder.Add(name);
+                });
+            }
+        }
+
+        [Test]
+        public void LifecycleCallbacks_CannotReenterTransitions()
+        {
+            var attempts = new List<string>();
+            var started = new HashSet<string>();
+            var service = new TestService();
+            using var architecture = new TestArchitecture { Assemble = a => a.RegisterService(service) };
+            architecture.Start = () => Reenter("OnInit");
+            architecture.Ready = () => Reenter("OnInitialized");
+            architecture.RegisterEvent<ArchitectureBeforeInitEvent>(_ => Reenter("BeforeInit"));
+            architecture.RegisterEvent<ArchitectureAfterInitEvent>(_ => Reenter("AfterInit"));
+            architecture.RegisterEvent<ArchitectureBeforePauseEvent>(_ => Reenter("BeforePause"));
+            architecture.RegisterEvent<ArchitectureBeforeResumeEvent>(_ => Reenter("BeforeResume"));
+            architecture.RegisterEvent<ArchitectureBeforeShutdownEvent>(_ => Reenter("BeforeShutdown"));
+
+            architecture.Initialize();
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.Initialized));
+            architecture.Pause();
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.Paused));
+            architecture.Resume();
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.Initialized));
+            architecture.Shutdown();
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.Shutdown));
+            Assert.That(service.InitCount, Is.EqualTo(1));
+            Assert.That(service.DeinitCount, Is.EqualTo(1));
+            Assert.That(attempts, Is.EqualTo(new[]
+            {
+                "BeforeInit", "OnInit", "OnInitialized", "AfterInit", "BeforePause", "BeforeResume", "BeforeShutdown"
+            }));
+
+            void Reenter(string phase)
+            {
+                attempts.Add(phase);
+                // 即使重入保护回归，也把递归限制为每个阶段一次。
+                if (!started.Add(phase)) return;
+                architecture.Initialize();
+                architecture.Pause();
+                architecture.Resume();
+                architecture.Shutdown();
+            }
+        }
+
+        [Test]
+        public void ShutdownFailure_IsTerminal_AndDoesNotSkipOtherComponents()
+        {
+            var failure = new InvalidOperationException("Component cleanup failed.");
+            var failing = new TestService { Stop = () => throw failure };
+            var other = new TestService();
+            var architecture = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    a.RegisterService<IPrimaryTestService>(failing);
+                    a.RegisterService<ISecondaryTestService>(other);
+                }
+            };
+            architecture.Initialize();
+
+            var error = Assert.Throws<AggregateException>(architecture.Shutdown);
+
+            Assert.That(error.Flatten().InnerExceptions, Has.Member(failure));
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.ShutdownFailed));
+            Assert.Throws<InvalidOperationException>(architecture.Initialize);
+            Assert.That(failing.DeinitCount, Is.EqualTo(1));
+            Assert.That(other.DeinitCount, Is.EqualTo(1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Factory_StartupRollbackFailure_QuarantinesId_AndRemainsTerminal(bool failUndo)
+        {
+            const byte id = 1;
+            var startupError = new InvalidOperationException("Startup failed.");
+            var cleanupError = new InvalidOperationException("Rollback cleanup failed.");
+            var undoCount = 0;
+            var service = new TestService();
+            if (!failUndo) service.Stop = () => throw cleanupError;
+            TestArchitecture failed = null;
+
+            try
+            {
+                LogAssert.Expect(LogType.Error, new Regex(@"Startup failed\."));
+                var created = CreateFromFactory(a =>
+                {
+                    failed = a;
+                    a.Assemble = target => target.RegisterService(service);
+                    a.Start = () =>
+                    {
+                        a.UndoOnFailure(() => undoCount++);
+                        if (failUndo) a.UndoOnFailure(() => throw cleanupError);
+                        throw startupError;
+                    };
+                }, id);
+
+                Assert.That(created, Is.Null);
+                Assert.That(failed.State, Is.EqualTo(ArchitectureState.InitializationFailed));
+                var repeated = Assert.Throws<InvalidOperationException>(failed.Shutdown);
+                var rollback = (AggregateException)repeated.InnerException;
+                Assert.That(rollback.Flatten().InnerExceptions, Is.EquivalentTo(new[] { startupError, cleanupError }));
+                Assert.That(undoCount, Is.EqualTo(1));
+                Assert.That(service.DeinitCount, Is.EqualTo(1));
+                Assert.That(ArchitectureFactory.GetArchitecture(id), Is.Null);
+                ArchitectureFactory.ReleaseId(id);
+                Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.True);
+                LogAssert.Expect(LogType.Error, new Regex(@"架构ID 1 已被占用"));
+                Assert.That(CreateFromFactory(null, id), Is.Null);
+                Assert.That(CreateFromFactory(null).ArchitectureId, Is.EqualTo((byte)2));
+
+                var reset = Assert.Throws<AggregateException>(ArchitectureFactory.Reset);
+                Assert.That(reset.InnerExceptions, Has.Member(rollback));
+                Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.True);
+                Assert.That(ArchitectureFactory.IsIdOccupied(2), Is.False);
+            }
+            finally { ClearTerminalFactoryState(id); }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Factory_ReentrantDestroy_KeepsInstanceAndIdUntilShutdownCompletes(bool viaFactory)
+        {
+            const byte id = 1;
+            var reentries = new List<(ArchitectureState State, bool Removed, IArchitecture Instance, bool Occupied)>();
+            var afterShutdownCalls = 0;
+            var service = new TestService();
+            var architecture = CreateFromFactory(a =>
+            {
+                a.Assemble = target => target.RegisterService(service);
+                a.Stop = () => AttemptDestroy(a);
+                service.Stop = () => AttemptDestroy(a);
+                a.RegisterEvent<ArchitectureBeforeShutdownEvent>(_ => AttemptDestroy(a));
+                a.RegisterEvent<ArchitectureAfterShutdownEvent>(_ => afterShutdownCalls++);
+            }, id);
+
+            if (viaFactory) Assert.That(ArchitectureFactory.DestroyArchitecture(id), Is.True);
+            else architecture.Shutdown();
+
+            Assert.That(reentries, Is.EqualTo(new[]
+            {
+                (ArchitectureState.Initialized, false, architecture, true),
+                (ArchitectureState.Shutting, false, architecture, true),
+                (ArchitectureState.Shutting, false, architecture, true)
+            }));
+            Assert.That(afterShutdownCalls, Is.Zero);
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.Shutdown));
+            if (!viaFactory)
+            {
+                Assert.That(ArchitectureFactory.GetArchitecture(id), Is.SameAs(architecture));
+                Assert.That(ArchitectureFactory.DestroyArchitecture(id), Is.True);
+            }
+            Assert.That(ArchitectureFactory.GetArchitecture(id), Is.Null);
+            Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.False);
+            Assert.That(service.DeinitCount, Is.EqualTo(1));
+
+            void AttemptDestroy(IArchitecture target)
+            {
+                var removed = ArchitectureFactory.DestroyArchitecture(id);
+                ArchitectureFactory.ReleaseId(id);
+                reentries.Add((target.State, removed, ArchitectureFactory.GetArchitecture(id), ArchitectureFactory.IsIdOccupied(id)));
+            }
+        }
+
+        [Test]
+        public void Factory_Reset_ContinuesAfterCleanupFailure_AndKeepsFailedId()
+        {
+            const byte failedId = 1;
+            const byte healthyId = 2;
+            var cleanupError = new InvalidOperationException("Shutdown failed.");
+            var failing = new TestService { Stop = () => throw cleanupError };
+            var healthy = new TestService();
+
+            try
+            {
+                var failed = CreateFromFactory(a => a.Assemble = target => target.RegisterService(failing), failedId);
+                var closed = CreateFromFactory(a => a.Assemble = target => target.RegisterService(healthy), healthyId);
+                ArchitectureFactory.ReserveId(3);
+
+                var reset = Assert.Throws<AggregateException>(ArchitectureFactory.Reset);
+                Assert.That(reset.Flatten().InnerExceptions, Has.Member(cleanupError));
+                Assert.That(failed.State, Is.EqualTo(ArchitectureState.ShutdownFailed));
+                Assert.That(closed.State, Is.EqualTo(ArchitectureState.Shutdown));
+                Assert.That(healthy.Architecture, Is.Null);
+                Assert.That(ArchitectureFactory.GetArchitecture(failedId), Is.SameAs(failed));
+                Assert.That(ArchitectureFactory.GetArchitecture(healthyId), Is.Null);
+                Assert.That(ArchitectureFactory.IsIdOccupied(healthyId), Is.False);
+                Assert.That(ArchitectureFactory.IsIdOccupied(3), Is.False);
+                Assert.That(ArchitectureFactory.IsFrameTypeRegistered(FactoryType), Is.False);
+
+                ArchitectureFactory.ReleaseId(failedId);
+                Assert.That(ArchitectureFactory.IsIdOccupied(failedId), Is.True);
+                var repeated = Assert.Throws<InvalidOperationException>(() => ArchitectureFactory.DestroyArchitecture(failedId));
+                Assert.That(repeated.InnerException, Is.SameAs(reset.InnerExceptions[0]));
+                Assert.Throws<AggregateException>(ArchitectureFactory.Reset);
+                Assert.That(failing.DeinitCount, Is.EqualTo(1));
+                Assert.That(healthy.DeinitCount, Is.EqualTo(1));
+            }
+            finally { ClearTerminalFactoryState(failedId); }
+        }
+
+        private static void ClearTerminalFactoryState(byte id)
+        {
+            // 测试独立隔离终态；生产入口不允许遗忘清理失败的占用。
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var factory = typeof(ArchitectureFactory);
+            ((IDictionary)factory.GetField("mFailedCreations", flags).GetValue(null)).Remove(id);
+            ((IDictionary)factory.GetField("ArchitectureInstances", flags).GetValue(null)).Remove(id);
+            ArchitectureFactory.ReleaseId(id);
+        }
+
+        private static IArchitecture CreateFromFactory(Action<TestArchitecture> configure, byte? id = null)
+        {
+            TestArchitecture.ConfigureFactoryInstance = configure;
+            try { return ArchitectureFactory.CreateArchitecture(FactoryType, id); }
+            finally { TestArchitecture.ConfigureFactoryInstance = null; }
+        }
+
+        internal sealed class TestArchitecture : Architecture
+        {
+            internal static Action<TestArchitecture> ConfigureFactoryInstance;
+
+            public TestArchitecture() { }
+            public TestArchitecture(byte id) : base(id) => ConfigureFactoryInstance?.Invoke(this);
+
+            public override string ArchitectureType => FactoryType;
+            internal bool InstallCoreDefaults { get; set; } = true;
+            internal Action<TestArchitecture> Assemble { get; set; }
+            internal Action Start { get; set; }
+            internal Action Ready { get; set; }
+            internal Action Stop { get; set; }
+            internal IReadOnlyCollection<Type> AdditionalRequirements { get; set; } = Array.Empty<Type>();
+
+            internal void RequirePrimaryService() => Require<IPrimaryTestService>();
+            internal void UndoOnFailure(Action undo) => OnStartupRollback(undo);
+
+            protected override void RegisterComponents()
+            {
+                if (InstallCoreDefaults) RegisterCoreDefaults();
+                Assemble?.Invoke(this);
+            }
+
+            protected override IEnumerable<Type> GetAdditionalRequiredContracts() => AdditionalRequirements;
+            protected override void OnInit() => Start?.Invoke();
+            protected override void OnInitialized() => Ready?.Invoke();
+            protected override void OnShutdown() => Stop?.Invoke();
+        }
+
+        private interface IPrimaryTestService : IService { }
+        private interface ISecondaryTestService : IService { }
+
+        private sealed class TestService : IPrimaryTestService, ISecondaryTestService, IComponentDependencies
+        {
+            public IArchitecture Architecture { get; set; }
+            public bool Initialized { get; set; }
+            public IReadOnlyCollection<Type> RequiredContracts { get; set; } = Array.Empty<Type>();
+            internal Action Start { get; set; }
+            internal Action Stop { get; set; }
+            internal int InitCount { get; private set; }
+            internal int DeinitCount { get; private set; }
+
+            public void Init()
+            {
+                InitCount++;
+                Start?.Invoke();
+            }
+
+            public void Deinit()
+            {
+                DeinitCount++;
+                Stop?.Invoke();
+            }
         }
     }
 }

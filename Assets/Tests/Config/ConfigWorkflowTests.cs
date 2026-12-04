@@ -1,4 +1,5 @@
 using NexusFramework;
+using NexusFramework.DataCarrier;
 using NexusFramework.GAS.Config;
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Models;
@@ -18,7 +19,7 @@ namespace NexusFramework.GAS.Tests.Config
         {
             var arch = new TestArchitecture();
             arch.Initialize();
-            arch.GetCarrierManager().RegisterType("TestUnit");
+            arch.GetService<ICarrierService>().RegisterType("TestUnit");
 
             var model = arch.GetModel<ConfigModel>();
             // 使用 JsonConfigLoader 验证 JSON 解析链路

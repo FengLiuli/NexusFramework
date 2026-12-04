@@ -2,9 +2,9 @@
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.1.0
 
-适用性：Core `2.0.0`；下列独立宿主示例按源码核对，未单独在新工程运行。
+适用性：Core `2.1.0`。从 2.0.0 升级请先查看 [API 迁移说明](../implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
@@ -23,7 +23,7 @@ public sealed class PlayerArchitecture : Architecture
 {
     public override string ArchitectureType => "Example.Player";
 
-    protected override void OnInit() { }
+    protected override void RegisterComponents() => RegisterCoreDefaults();
 }
 
 public sealed class CoreQuickStart : MonoBehaviour
@@ -35,11 +35,12 @@ public sealed class CoreQuickStart : MonoBehaviour
         architecture = new PlayerArchitecture();
         architecture.Initialize();
 
-        var carriers = architecture.GetCarrierManager();
+        var carriers = architecture.GetService<ICarrierService>();
         var player = carriers.CreateCarrier("example:player");
-        carriers.AddTrait(player, new PlayerPositionTrait { Position = Vector3.one });
+        carriers.AddTrait(player, typeof(PlayerPositionTrait),
+            JsonUtility.ToJson(new PlayerPositionTrait { Position = Vector3.one }));
 
-        var tags = architecture.GetTagService();
+        var tags = architecture.GetService<ITagService>();
         tags.AddTag(player, "entity.player");
         var position = carriers.GetTrait<PlayerPositionTrait>(player).Position;
         Debug.Log($"Player position: {position}; Tagged: {tags.HasTag(player, "entity.player")}");

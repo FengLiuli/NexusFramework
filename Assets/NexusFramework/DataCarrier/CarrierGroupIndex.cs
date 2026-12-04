@@ -24,7 +24,7 @@ namespace NexusFramework.DataCarrier
         // 仅当 TKey == int 时启用「被引用分组键」清理（引用完整性）。
         private static readonly bool KeyIsCarrierId = typeof(int).IsAssignableFrom(typeof(TKey));
 
-        private ICarrierManager _owner;
+        private ICarrier _owner;
 
         /// <param name="name">表名。同一 Architecture 内唯一，标识业务语义。</param>
         public CarrierGroupIndex(string name)
@@ -46,7 +46,7 @@ namespace NexusFramework.DataCarrier
             }
         }
 
-        void ICarrierIndexOwner.SetOwner(ICarrierManager owner) => _owner = owner;
+        void ICarrierIndexOwner.SetOwner(ICarrier owner) => _owner = owner;
 
         /// <summary>加入分组。同一 key 下重复加入同一载体是幂等的。载体无效则拒绝。</summary>
         public bool Add(TKey key, int carrier)

@@ -24,7 +24,11 @@ namespace NexusFramework
         /// </summary>
         public static void ReserveId(byte id)
         {
-            if (mIdOccupied[id]) Debug.LogWarning($"[ArchitectureFactory] 架构ID {id} 被重复保留");
+            if (mIdOccupied[id])
+            {
+                Debug.LogWarning($"[ArchitectureFactory] 架构ID {id} 被重复保留");
+                return;
+            }
             mIdOccupied[id] = true;
         }
 
@@ -33,6 +37,8 @@ namespace NexusFramework
         /// </summary>
         public static void ReleaseId(byte id)
         {
+            if (mCreatingIds.Contains(id) || ArchitectureInstances.ContainsKey(id) || mFailedCreations.ContainsKey(id))
+                return;
             mIdOccupied[id] = false;
         }
 
@@ -69,6 +75,12 @@ namespace NexusFramework
         #region 架构注册表
 
         private static readonly Dictionary<string, Type> AllArchitectureTypes = new();
+
+        // 创建中的 ID 不进入实例表；回滚失败的 ID 继续隔离，也不对外发布实例。
+        private static readonly HashSet<byte> mCreatingIds = new();
+        private static readonly Dictionary<byte, Exception> mFailedCreations = new();
+        private static readonly HashSet<byte> mDestroyingIds = new();
+        private static bool mResetting;
 
         // 架构实例管理
         private static readonly Dictionary<byte, IArchitecture> ArchitectureInstances = new();
@@ -123,6 +135,12 @@ namespace NexusFramework
         /// </summary>
         public static IArchitecture CreateArchitecture(string typeName = "Default", byte? instanceId = null)
         {
+            if (mResetting)
+            {
+                Debug.LogError("Cannot create an architecture while the factory is resetting.");
+                return null;
+            }
+
             if (!AllArchitectureTypes.TryGetValue(typeName, out var architectureType))
             {
                 Debug.LogError($"Frame architecture type '{typeName}' not registered");
@@ -139,41 +157,42 @@ namespace NexusFramework
                 }
 
                 mIdOccupied[fixedId] = true;
-                return CreateArchitectureInstance<IArchitecture>(architectureType, typeName, fixedId);
+                return CreateArchitectureInstance(architectureType, typeName, fixedId);
             }
 
             if (!TryAllocateId(out var newId)) return null;
-            return CreateArchitectureInstance<IArchitecture>(architectureType, typeName, newId);
+            return CreateArchitectureInstance(architectureType, typeName, newId);
         }
 
         /// <summary>
         ///     通用架构创建方法 - 支持自定义ID生成。
-        ///     创建失败时归还ID，避免泄漏。
+        ///     只有清理成功的创建失败才可归还 ID。
         /// </summary>
-        private static T CreateArchitectureInstance<T>(Type architectureType, string typeName, byte instanceId)
-            where T : class, IArchitecture
+        private static IArchitecture CreateArchitectureInstance(Type architectureType, string typeName, byte instanceId)
         {
+            IArchitecture instance = null;
+            mCreatingIds.Add(instanceId);
             try
             {
-                // 生成有意义的实例ID
-                var architectureTypeName = typeof(T).Name.Replace("I", "").Replace("Architecture", "");
-                var finalInstanceId = instanceId;
-
-                // 使用带参数的构造器
-                var instance = (T)Activator.CreateInstance(architectureType, finalInstanceId);
+                instance = (IArchitecture)Activator.CreateInstance(architectureType, instanceId);
                 instance.Initialize();
-
-                ArchitectureInstances[instance.ArchitectureId] = instance;
-                Debug.Log($"Created {architectureTypeName} architecture instance: {instance.ArchitectureId}");
-
-                return instance;
+                ArchitectureInstances.Add(instanceId, instance);
             }
             catch (Exception ex)
             {
-                Debug.LogError($"Failed to create {typeof(T).Name} '{typeName}': {ex.Message}");
-                mIdOccupied[instanceId] = false; // 创建失败，归还ID
+                if (instance is Architecture { CleanupError: not null } failed)
+                    mFailedCreations.Add(instanceId, failed.CleanupError);
+                Debug.LogError($"Failed to create IArchitecture '{typeName}': {ex.Message}");
                 return null;
             }
+            finally
+            {
+                mCreatingIds.Remove(instanceId);
+                ReleaseId(instanceId);
+            }
+
+            Debug.Log($"Created architecture instance: {instanceId}");
+            return instance;
         }
 
         #endregion
@@ -194,18 +213,25 @@ namespace NexusFramework
         ///     顺序严格为：Shutdown（销毁Carrier/释放ECS资源）→ 移出注册表 → 最后归还ID。
         ///     必须先完成 Shutdown，否则该ID被立即复用时会与尚存活的旧Carrier撞号。
         /// </summary>
-        public static bool DestroyArchitecture(byte architectureId)
+        public static bool DestroyArchitecture(byte architectureId) => !mResetting && DestroyInstance(architectureId);
+
+        private static bool DestroyInstance(byte architectureId)
         {
-            if (ArchitectureInstances.TryGetValue(architectureId, out var instance))
+            if (!ArchitectureInstances.TryGetValue(architectureId, out var instance) ||
+                instance is Architecture { IsTransitioning: true } || !mDestroyingIds.Add(architectureId))
+                return false;
+
+            try
             {
                 instance.Shutdown();
+                if (instance.State != ArchitectureState.Shutdown) return false;
                 ArchitectureInstances.Remove(architectureId);
-                mIdOccupied[architectureId] = false; // 归还ID供后续分配
-                Debug.Log($"Destroyed architecture instance: {architectureId}");
-                return true;
+                mIdOccupied[architectureId] = false;
             }
+            finally { mDestroyingIds.Remove(architectureId); }
 
-            return false;
+            Debug.Log($"Destroyed architecture instance: {architectureId}");
+            return true;
         }
 
         /// <summary>
@@ -249,18 +275,35 @@ namespace NexusFramework
         #region 清理和重置
         
         /// <summary>
-        ///     重置架构工厂（清理实例、注册表与ID分配状态）
+        ///     重置工厂，保留清理失败的 ID 并汇报失败；其他实例仍会关闭。
         /// </summary>
         public static void Reset()
         {
-            foreach (var instance in ArchitectureInstances.Values) instance.Shutdown();
-            ArchitectureInstances.Clear();
-            Array.Clear(mIdOccupied, 0, mIdOccupied.Length);
-            Debug.Log("Cleared all architecture instances");
+            if (mResetting || mCreatingIds.Count != 0 || mDestroyingIds.Count != 0 ||
+                ArchitectureInstances.Values.OfType<Architecture>().Any(instance => instance.IsTransitioning))
+                throw new InvalidOperationException("Cannot reset the factory during an architecture transition.");
 
-            AllArchitectureTypes.Clear();
+            mResetting = true;
+            try
+            {
+                var errors = new List<Exception>(mFailedCreations.Values);
+                foreach (var id in ArchitectureInstances.Keys.ToArray())
+                {
+                    try
+                    {
+                        if (!DestroyInstance(id))
+                            errors.Add(new InvalidOperationException($"Architecture {id} did not shut down."));
+                    }
+                    catch (Exception error) { errors.Add(error); }
+                }
 
-            Debug.Log("Reset ArchitectureFactory");
+                AllArchitectureTypes.Clear();
+                for (var id = 0; id < MaxArchitectureId; id++) ReleaseId((byte)id);
+
+                if (errors.Count != 0) throw new AggregateException("Architecture factory reset failed.", errors);
+                Debug.Log("Reset ArchitectureFactory");
+            }
+            finally { mResetting = false; }
         }
 
         #endregion

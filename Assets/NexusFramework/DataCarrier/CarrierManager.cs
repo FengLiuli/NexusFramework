@@ -10,7 +10,9 @@ namespace NexusFramework.DataCarrier
     /// <summary>
     ///     载体管理器接口
     /// </summary>
-    public interface ICarrierManager : IDisposable, ICanInit
+    public interface ICarrierService : IService, ICarrier { }
+
+    public partial interface ICarrier
     {
         // 统计信息
         int TotalCarrierCount { get; }
@@ -26,7 +28,6 @@ namespace NexusFramework.DataCarrier
         // 载体管理
         int CreateCarrier(int typeId);
         int CreateCarrier(string typeName);
-        bool CreateCarrier(int typeId, ulong uniqueId);
         bool DestroyCarrier(int carrierId);
         bool IsCarrierValid(int carrierId);
         int GetCarrierTypeId(int carrierId);
@@ -37,7 +38,8 @@ namespace NexusFramework.DataCarrier
         IEnumerable<int> GetAllCarriers();
 
         // 特征管理
-        bool AddTrait<T>(int carrierId, T trait) where T : class, IDataTrait;
+        bool AddTrait(int carrierId, Type traitType, string serializedData = null);
+        bool AddTrait<T>(int carrierId) where T : class, IDataTrait;
         bool RemoveTrait<T>(int carrierId) where T : class, IDataTrait;
         T GetTrait<T>(int carrierId) where T : class, IDataTrait;
         bool HasTrait<T>(int carrierId) where T : class, IDataTrait;
@@ -64,133 +66,79 @@ namespace NexusFramework.DataCarrier
         /// <summary>全部索引（快照副本，用于诊断）。</summary>
         IReadOnlyCollection<ICarrierIndex> GetAllIndexes();
 
-        // 序列化
-        string SerializeCarrier(int carrierId);
-        int DeserializeCarrier(string json);
-        void SaveToFile(string filePath);
-        void LoadFromFile(string filePath);
     }
 
-    /// <summary>
-    ///     载体管理器实现。
-    ///     类型走 <see cref="KeyIndex" />，实例走 <see cref="TypedAllocator" />；
-    ///     实例 id 是运行时槽位，不进入持久化格式。
-    /// </summary>
-    public class CarrierManager : ICarrierManager
+    public sealed class BaseCarrierService : AbstractService, ICarrierService, IIdDomainConsumer, IComponentDependencies
     {
-        private const string TypeDomain = "carrier.type";
-        private const string InstanceDomain = "carrier.instance";
+        private const string TypeDomain = IDService.CarrierTypeDomain;
+        private const string InstanceDomain = IDService.CarrierInstanceDomain;
+        private static readonly IReadOnlyCollection<Type> Dependencies = Array.AsReadOnly(new[] { typeof(IIdService), typeof(ITagService) });
+        private readonly Dictionary<int, Dictionary<Type, IDataTrait>> carrierTraits = new();
+        private readonly Dictionary<int, HashSet<int>> carriersByType = new();
+        private readonly Dictionary<Type, HashSet<int>> traitReverseIndex = new();
+        private readonly Dictionary<string, ICarrierIndex> indexesByTable = new();
+        private readonly object lockObject = new();
+        private IIdService ids;
+        private IdDomainAccess typeAccess;
+        private IdDomainAccess instanceAccess;
+        private readonly Func<int, bool> canDestroy;
+        private readonly List<int> pendingReleases = new();
+        private int batchDepth;
+        private bool disposed = true;
 
-        #region 构造函数
+        public BaseCarrierService(Func<int, bool> canDestroy = null) => this.canDestroy = canDestroy;
+        private ITagService TagService => Architecture.GetService<ITagService>();
 
-        /// <summary>自建 <see cref="IdRegistry" />；用于独立测试或未接入架构的场景。</summary>
-        public CarrierManager() : this(new IdRegistry())
+        public IReadOnlyCollection<Type> RequiredContracts => Dependencies;
+        public CarrierReadMode ReadMode => CarrierReadMode.Realtime;
+
+        void IIdDomainConsumer.BindIdDomain(IIdService service, IdDomainAccess access)
         {
+            if (!access.Allows(service, access.Domain)) throw new ArgumentException("Invalid ID domain access.", nameof(access));
+            ids = service;
+            if (access.Domain == TypeDomain) typeAccess = access;
+            else if (access.Domain == InstanceDomain) instanceAccess = access;
         }
 
-        /// <summary>兼容旧签名；<paramref name="frameworkId" /> 不再参与标识。</summary>
-        public CarrierManager(byte frameworkId) : this(new IdRegistry())
-        {
-        }
+        protected override void OnInit() => disposed = false;
 
-        public CarrierManager(IdRegistry registry)
-        {
-            mRegistry = registry ?? throw new ArgumentNullException(nameof(registry));
-            mTypeIndex = mRegistry.GetOrCreateIndex(TypeDomain)
-                         ?? throw new InvalidOperationException(
-                             $"IdRegistry domain '{TypeDomain}' is occupied by a different primitive.");
-            mInstances = mRegistry.GetOrCreateTypedAllocator(InstanceDomain)
-                         ?? throw new InvalidOperationException(
-                             $"IdRegistry domain '{InstanceDomain}' is occupied by a different primitive.");
-
-            carrierTraits = new Dictionary<int, Dictionary<Type, IDataTrait>>();
-            carriersByType = new Dictionary<int, HashSet<int>>();
-            traitReverseIndex = new Dictionary<Type, HashSet<int>>();
-        }
-
-        /// <summary>注入事件回调，以便在载体生命周期变更后通过外部事件系统广播。</summary>
-        public void SetEventCallback(ICarrierEventCallback callback)
-        {
-            eventCallback = callback;
-        }
-
-        /// <summary>
-        ///     注入 Tag 服务。CarrierManager 自身不再持有 Tag 状态，
-        ///     仅在序列化/反序列化时经此读写 Tag。
-        /// </summary>
-        public void SetTagService(ITagService service)
-        {
-            tagService = service;
-        }
-
-        #endregion
-
-        #region 释放资源
-
-        public void Dispose()
+        protected override void OnDeinit()
         {
             lock (lockObject)
             {
-                carrierTraits.Clear();
-                carriersByType.Clear();
-                traitReverseIndex.Clear();
-                indexesByTable.Clear();
-                mTypeIndex.Clear();
-                mInstances.Clear();
                 disposed = true;
-            }
-        }
-
-        #endregion
-
-        public bool Initialized { get; set; }
-
-        public void Init()
-        {
-            lock (lockObject)
-            {
-                carrierTraits = new Dictionary<int, Dictionary<Type, IDataTrait>>();
-                carriersByType = new Dictionary<int, HashSet<int>>();
-                traitReverseIndex = new Dictionary<Type, HashSet<int>>();
-                mTypeIndex.Clear();
-                mInstances.Clear();
-                disposed = false;
-            }
-
-            // 注意：不重建 indexesByTable——避免清掉先于本 Init 执行的 RegisterIndex（见 D005 §4.4）。
-        }
-
-        public void Deinit()
-        {
-            lock (lockObject)
-            {
+                foreach (var traits in carrierTraits.Values)
+                    foreach (var trait in traits.Values) DestroyTrait(trait);
                 carrierTraits.Clear();
                 carriersByType.Clear();
                 traitReverseIndex.Clear();
-                mTypeIndex.Clear();
-                mInstances.Clear();
                 indexesByTable.Clear();
+            }
+        }
+
+        public CarrierBatchResult Submit(IReadOnlyList<CarrierOperation> operations)
+        {
+            if (disposed) return CarrierBatchResult.Rejected;
+            lock (lockObject) batchDepth++;
+            try
+            {
+                return CarrierBatchExecutor.Execute(operations, CreateCarrier, AddTrait, ModifyValue, TagService.AddTag, DestroyCarrier);
+            }
+            finally
+            {
+                lock (lockObject)
+                {
+                    if (--batchDepth == 0)
+                    {
+                        if (!disposed)
+                            foreach (var carrierId in pendingReleases) ids.Release(InstanceDomain, carrierId, instanceAccess);
+                        pendingReleases.Clear();
+                    }
+                }
             }
         }
 
         #region 数据存储
-
-        private readonly IdRegistry mRegistry;
-        private readonly KeyIndex mTypeIndex;
-        private readonly TypedAllocator mInstances;
-
-        private Dictionary<int, Dictionary<Type, IDataTrait>> carrierTraits;
-        private Dictionary<int, HashSet<int>> carriersByType;
-        private Dictionary<Type, HashSet<int>> traitReverseIndex;
-
-        private readonly object lockObject = new();
-
-        // 索引表注册表（表名 → 索引），生命周期托管：DestroyCarrier 派发清理。
-        private readonly Dictionary<string, ICarrierIndex> indexesByTable = new();
-
-        private bool disposed;
-        private ICarrierEventCallback eventCallback;
-        private ITagService tagService;
 
         #endregion
 
@@ -203,7 +151,7 @@ namespace NexusFramework.DataCarrier
                 if (disposed)
                     return 0;
 
-                var id = mTypeIndex.Intern(typeName);
+                var id = ids.Intern(TypeDomain, typeName, typeAccess);
                 if (id <= 0)
                     return 0;
 
@@ -216,17 +164,17 @@ namespace NexusFramework.DataCarrier
 
         public bool IsTypeRegistered(string typeName)
         {
-            return mTypeIndex.TryGet(typeName, out _);
+            lock (lockObject) return !disposed && ids.TryGetId(TypeDomain, typeName, out _);
         }
 
         public int GetTypeId(string typeName)
         {
-            return mTypeIndex.TryGet(typeName, out var id) ? id : 0;
+            lock (lockObject) return !disposed && ids.TryGetId(TypeDomain, typeName, out var id) ? id : 0;
         }
 
         public string GetTypeName(int typeId)
         {
-            return mTypeIndex.TryGetKey(typeId, out var key) ? key : null;
+            lock (lockObject) return !disposed && ids.TryGetKey(TypeDomain, typeId, out var key) ? key : null;
         }
 
         #endregion
@@ -243,13 +191,13 @@ namespace NexusFramework.DataCarrier
 
             lock (lockObject)
             {
-                if (!mTypeIndex.IsAlive(typeId))
+                if (disposed || !ids.IsAlive(TypeDomain, typeId))
                 {
                     Debug.LogError($"Type ID {typeId} is not registered");
                     return 0;
                 }
 
-                var id = mInstances.Allocate(typeId);
+                var id = ids.Allocate(InstanceDomain, typeId, instanceAccess);
                 if (id == 0)
                 {
                     Debug.LogError("Carrier instance allocator exhausted");
@@ -276,86 +224,58 @@ namespace NexusFramework.DataCarrier
             return typeId == 0 ? 0 : CreateCarrier(typeId);
         }
 
-        /// <summary>
-        ///     指定 id 的创建不再支持；实例 id 由分配器统一发放。
-        ///     保留签名以兼容旧调用，<paramref name="uniqueId" /> 被忽略。
-        /// </summary>
-        public bool CreateCarrier(int typeId, ulong uniqueId)
-        {
-            return CreateCarrier(typeId) > 0;
-        }
-
         public bool DestroyCarrier(int carrierId)
         {
-            if (carrierId <= 0)
+            if (carrierId <= 0 || canDestroy?.Invoke(carrierId) == false)
                 return false;
 
-            // 索引快照：与移除在同一把锁内取，保证「快照 == 已移除」原子。
             ICarrierIndex[] indexSnapshot;
             lock (lockObject)
             {
-                // 一次 TryGetValue 同时完成存在性检查与 Trait 集合获取，
-                // 避免销毁路径上对同一键做两次哈希查找。
-                if (!carrierTraits.TryGetValue(carrierId, out var traits))
-                    return false;
-
-                foreach (var traitType in traits.Keys)
-                    if (traitReverseIndex.TryGetValue(traitType, out var carriersById))
-                        carriersById.Remove(carrierId);
-
+                if (!carrierTraits.TryGetValue(carrierId, out var traits)) return false;
                 carrierTraits.Remove(carrierId);
-
-                if (mInstances.TryGetType(carrierId, out var typeId)
-                    && carriersByType.TryGetValue(typeId, out var carriersOfType))
-                    carriersOfType.Remove(carrierId);
-
-                mInstances.Free(carrierId);
-
-                // 空索引表是常态，用共享空数组避免每销毁一个载体就分配一次。
-                if (indexesByTable.Count == 0)
+                foreach (var pair in traits)
                 {
-                    indexSnapshot = Array.Empty<ICarrierIndex>();
+                    if (traitReverseIndex.TryGetValue(pair.Key, out var carriersById)) carriersById.Remove(carrierId);
+                    DestroyTrait(pair.Value);
                 }
-                else
-                {
-                    indexSnapshot = new ICarrierIndex[indexesByTable.Count];
-                    indexesByTable.Values.CopyTo(indexSnapshot, 0);
-                }
+
+                if (ids.TryGetTypeId(InstanceDomain, carrierId, out var typeId) &&
+                    carriersByType.TryGetValue(typeId, out var carriersOfType)) carriersOfType.Remove(carrierId);
+                indexSnapshot = indexesByTable.Count == 0 ? Array.Empty<ICarrierIndex>() : indexesByTable.Values.ToArray();
             }
 
-            // 锁外派发：接收方（业务索引）在自己的状态下清理，避免锁序嵌套。
-            try
+            // 锁外协调其他服务；通知完成前不允许复用旧句柄。
+            var clean = true;
+            foreach (var index in indexSnapshot)
             {
-                for (var i = 0; i < indexSnapshot.Length; i++)
+                try { index.OnCarrierRemoved(carrierId); }
+                catch (Exception error)
                 {
-                    try
-                    {
-                        indexSnapshot[i].OnCarrierRemoved(carrierId);
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.LogError(
-                            $"[CarrierManager] index '{indexSnapshot[i].Name}' OnCarrierRemoved failed: {ex.Message}");
-                    }
+                    clean = false;
+                    Debug.LogError($"Carrier index '{index.Name}' OnCarrierRemoved failed: {error.Message}");
                 }
             }
-            finally
+            TagService.OnCarrierDestroyed(carrierId);
+            Architecture.SendEvent(new CarrierDestroyedEvent { Carrier = carrierId });
+            lock (lockObject)
             {
-                // 无论索引清理是否失败，都必须广播——Tag 清理与订阅者依赖它。
-                eventCallback?.OnCarrierDestroyed(carrierId);
+                if (!clean || disposed) return true;
+                if (batchDepth != 0) pendingReleases.Add(carrierId);
+                else ids.Release(InstanceDomain, carrierId, instanceAccess);
+                return true;
             }
-
-            return true;
         }
 
         public bool IsCarrierValid(int carrierId)
         {
-            return carrierId > 0 && mInstances.IsAlive(carrierId);
+            lock (lockObject) return carrierTraits.ContainsKey(carrierId);
         }
 
         public int GetCarrierTypeId(int carrierId)
         {
-            return mInstances.TryGetType(carrierId, out var typeId) ? typeId : 0;
+            lock (lockObject) return carrierTraits.ContainsKey(carrierId) &&
+                ids.TryGetTypeId(InstanceDomain, carrierId, out var typeId) ? typeId : 0;
         }
 
         public IEnumerable<int> GetCarriersByType(int typeId)
@@ -388,32 +308,62 @@ namespace NexusFramework.DataCarrier
 
         #region 特征管理
 
-        public bool AddTrait<T>(int carrierId, T trait) where T : class, IDataTrait
-        {
-            if (trait == null)
-                return false;
+        public bool AddTrait<T>(int carrierId) where T : class, IDataTrait => AddTrait(carrierId, typeof(T));
 
+        public bool AddTrait(int carrierId, Type traitType, string serializedData = null)
+        {
+            if (traitType == null || traitType.IsAbstract || !typeof(IDataTrait).IsAssignableFrom(traitType)) return false;
             lock (lockObject)
             {
-                // 存在性检查与写入必须在同一把锁内：锁外判活后并发销毁会抛 KeyNotFound。
-                if (!carrierTraits.TryGetValue(carrierId, out var traits))
-                    return false;
-
-                var traitType = typeof(T);
-
-                traits[traitType] = trait;
-
-                if (!traitReverseIndex.TryGetValue(traitType, out var carriers))
+                if (!carrierTraits.TryGetValue(carrierId, out var traits) || traits.ContainsKey(traitType)) return false;
+                var trait = CreateTraitInstance(traitType);
+                if (trait == null) return false;
+                try
                 {
-                    carriers = new HashSet<int>();
-                    traitReverseIndex[traitType] = carriers;
+                    if (serializedData != null) trait.FromJson(serializedData);
+                    if (carrierTraits.TryGetValue(carrierId, out var current) && ReferenceEquals(current, traits) &&
+                        AttachTrait(carrierId, traits, traitType, trait)) return true;
                 }
-
-                carriers.Add(carrierId);
-
-                return true;
+                catch (Exception error)
+                {
+                    Debug.LogWarning($"Failed to initialize trait '{traitType.FullName}': {error.Message}");
+                }
+                DestroyTrait(trait);
+                return false;
             }
         }
+
+        private bool AttachTrait(int carrierId, Dictionary<Type, IDataTrait> traits, Type traitType, IDataTrait trait)
+        {
+            if (!traits.TryAdd(traitType, trait)) return false;
+            if (!traitReverseIndex.TryGetValue(traitType, out var carriers))
+                traitReverseIndex[traitType] = carriers = new HashSet<int>();
+            carriers.Add(carrierId);
+            return true;
+        }
+
+        public bool TryGetValue(int carrierId, Type traitType, string valueKey, out double value)
+        {
+            lock (lockObject)
+            {
+                value = default;
+                return GetNumericTrait(carrierId, traitType)?.TryGetValue(valueKey, out value) == true;
+            }
+        }
+
+        public bool ModifyValue(int carrierId, Type traitType, string valueKey, IReadOnlyList<CarrierModifier> modifiers)
+        {
+            lock (lockObject)
+            {
+                var trait = GetNumericTrait(carrierId, traitType);
+                return trait != null && trait.TryGetValue(valueKey, out var current)
+                    && CarrierMmc.TryEvaluate(current, modifiers, out var result) && trait.TrySetValue(valueKey, result);
+            }
+        }
+
+        private ICarrierNumericTrait GetNumericTrait(int carrierId, Type traitType) =>
+            traitType != null && carrierTraits.TryGetValue(carrierId, out var traits)
+                && traits.TryGetValue(traitType, out var trait) ? trait as ICarrierNumericTrait : null;
 
         public bool RemoveTrait<T>(int carrierId) where T : class, IDataTrait
         {
@@ -427,7 +377,9 @@ namespace NexusFramework.DataCarrier
                 if (traitReverseIndex.TryGetValue(traitType, out var carriers))
                     carriers.Remove(carrierId);
 
-                return traits.Remove(traitType);
+                if (!traits.Remove(traitType, out var trait)) return false;
+                DestroyTrait(trait);
+                return true;
             }
         }
 
@@ -441,7 +393,7 @@ namespace NexusFramework.DataCarrier
                 var traitType = typeof(T);
 
                 return traits.TryGetValue(traitType, out var trait)
-                    ? trait as T
+                    ? CopyTrait(trait) as T
                     : null;
             }
         }
@@ -462,7 +414,7 @@ namespace NexusFramework.DataCarrier
             lock (lockObject)
             {
                 return carrierTraits.TryGetValue(carrierId, out var traits)
-                    ? traits.Values.ToList()
+                    ? traits.Values.Select(CopyTrait).ToList()
                     : Enumerable.Empty<IDataTrait>();
             }
         }
@@ -598,7 +550,7 @@ namespace NexusFramework.DataCarrier
                 return null;
 
             // Tag 从 Tag 服务读取，且必须在进入本类锁之前取完。
-            var tags = tagService?.GetTags(carrierId)
+            var tags = TagService?.GetTags(carrierId)
                            .OrderBy(key => key, StringComparer.Ordinal)
                            .ToArray()
                        ?? Array.Empty<string>();
@@ -610,7 +562,7 @@ namespace NexusFramework.DataCarrier
                     return null;
 
                 var typeId = GetCarrierTypeId(carrierId);
-                var typeKey = mTypeIndex.TryGetKey(typeId, out var key) ? key : null;
+                var typeKey = GetTypeName(typeId);
                 if (string.IsNullOrEmpty(typeKey))
                 {
                     Debug.LogWarning($"[Carrier] Cannot serialize {carrierId}: type key not found.");
@@ -695,21 +647,13 @@ namespace NexusFramework.DataCarrier
                             }
                         }
 
-                        carrierTraits[carrierId][traitType] = trait;
-
-                        if (!traitReverseIndex.TryGetValue(traitType, out var carriers))
-                        {
-                            carriers = new HashSet<int>();
-                            traitReverseIndex[traitType] = carriers;
-                        }
-
-                        carriers.Add(carrierId);
+                        if (!AttachTrait(carrierId, carrierTraits[carrierId], traitType, trait)) DestroyTrait(trait);
                     }
                 }
 
                 // 锁外恢复 Tag。反序列化路径不广播 TagAdded。
                 if (carrierData.tags is { Length: > 0 })
-                    tagService?.RestoreTags(carrierId, carrierData.tags);
+                    TagService?.RestoreTags(carrierId, carrierData.tags);
 
                 return carrierId;
             }
@@ -720,10 +664,6 @@ namespace NexusFramework.DataCarrier
             }
         }
 
-        /// <summary>
-        ///     序列化单个 Trait。<see cref="IIdRefTrait" /> 会先把运行时 id 转成稳定 key
-        ///     写入 idRefs，并把 id 字段置 0 后再序列化 data；完成后恢复原对象。
-        /// </summary>
         private TraitSerializationData SerializeTrait(IDataTrait trait)
         {
             var data = new TraitSerializationData
@@ -731,46 +671,22 @@ namespace NexusFramework.DataCarrier
                 typeName = trait.TraitTypeName,
                 assemblyQualifiedName = trait.GetType().AssemblyQualifiedName
             };
-
-            if (trait is not IIdRefTrait idRefTrait)
+            if (trait is not IIdRefTrait)
             {
                 data.data = trait.ToJson();
                 return data;
             }
 
-            var refs = new List<IdRef>();
+            var copy = CopyTrait(trait);
             try
             {
-                idRefTrait.CaptureIdRefs(refs);
-            }
-            catch (Exception ex)
-            {
-                // Capture 失败时退回普通序列化，至少不丢数据。
-                Debug.LogWarning(
-                    $"[Carrier] Trait '{data.typeName}' CaptureIdRefs failed, saved as-is: {ex.Message}");
-                data.data = trait.ToJson();
-                return data;
-            }
-
-            try
-            {
+                var refs = new List<IdRef>();
+                ((IIdRefTrait)copy).CaptureIdRefs(refs);
                 data.idRefs = BuildSerializedRefs(refs);
-                data.data = trait.ToJson();
+                data.data = copy.ToJson();
+                return data;
             }
-            finally
-            {
-                try
-                {
-                    idRefTrait.ApplyIdRefs(refs);
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning(
-                        $"[Carrier] Trait '{data.typeName}' ApplyIdRefs failed after serialize: {ex.Message}");
-                }
-            }
-
-            return data;
+            finally { DestroyTrait(copy); }
         }
 
         private IdRefSerializationData[] BuildSerializedRefs(List<IdRef> refs)
@@ -782,9 +698,7 @@ namespace NexusFramework.DataCarrier
             for (var i = 0; i < refs.Count; i++)
             {
                 var reference = refs[i];
-                string key = null;
-                if (mRegistry.TryGetIndex(reference.Domain, out var index))
-                    index.TryGetKey(reference.Id, out key);
+                ids.TryGetKey(reference.Domain, reference.Id, out var key);
 
                 if (string.IsNullOrEmpty(key))
                 {
@@ -807,8 +721,7 @@ namespace NexusFramework.DataCarrier
                 var id = 0;
                 var resolved = !string.IsNullOrEmpty(item.domain)
                                && !string.IsNullOrEmpty(item.key)
-                               && mRegistry.TryGetIndex(item.domain, out var index)
-                               && index.TryGet(item.key, out id);
+                               && ids.TryGetId(item.domain, item.key, out id);
 
                 if (!resolved)
                 {
@@ -835,11 +748,36 @@ namespace NexusFramework.DataCarrier
             return TraitTypeRegistry.Resolve(traitData.typeName);
         }
 
+        private static IDataTrait CopyTrait(IDataTrait trait)
+        {
+            var copy = CreateTraitInstance(trait.GetType());
+            if (copy == null) throw new InvalidOperationException("Cannot copy carrier trait.");
+            try
+            {
+                copy.FromJson(trait.ToJson());
+                return copy;
+            }
+            catch
+            {
+                DestroyTrait(copy);
+                throw;
+            }
+        }
+
+        private static void DestroyTrait(IDataTrait trait)
+        {
+            if (trait is not ScriptableObject asset) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(asset);
+            else UnityEngine.Object.DestroyImmediate(asset);
+        }
+
         private static IDataTrait CreateTraitInstance(Type traitType)
         {
             try
             {
-                return Activator.CreateInstance(traitType) as IDataTrait;
+                return typeof(ScriptableObject).IsAssignableFrom(traitType)
+                    ? ScriptableObject.CreateInstance(traitType) as IDataTrait
+                    : Activator.CreateInstance(traitType) as IDataTrait;
             }
             catch (MissingMethodException)
             {

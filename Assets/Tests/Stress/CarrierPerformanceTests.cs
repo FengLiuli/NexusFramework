@@ -12,7 +12,7 @@ namespace NexusFramework.Core.Tests.Performance
     // ═══════════════════════════════════════════════════════════════════
     //  Carrier 核心层性能边界测试
     //
-    //  测试对象：CarrierManager / CarrierTagService / CarrierIndex /
+    //  测试对象：BaseCarrierService / BaseTagService / CarrierIndex /
     //           CarrierGroupIndex —— 不含 GAS 业务层。
     //
     //  指标：批量吞吐（ops/s）、单次延迟（ns/op）、
@@ -179,21 +179,19 @@ namespace NexusFramework.Core.Tests.Performance
             UnityDebug.Log($"[PERF] results written to {ResultFilePath}");
         }
 
-        private static CarrierManager NewManager(out int typeId)
+        private static CoreTestArchitecture NewManager(out int typeId, out BaseCarrierService manager)
         {
-            var manager = new CarrierManager();
-            manager.Init();
-            manager.Initialized = true;
+            var host = CarrierTestHost.Start(out manager);
             typeId = manager.RegisterType("PerfUnit");
-            return manager;
+            return host;
         }
 
-        private static CarrierManager NewTaggedManager(out int typeId, out CarrierTagService tags)
+        private static CoreTestArchitecture NewTaggedManager(out int typeId, out BaseCarrierService manager,
+            out ITagService tags)
         {
-            var manager = NewManager(out typeId);
-            tags = new CarrierTagService(manager);
-            tags.Init();
-            return manager;
+            var host = NewManager(out typeId, out manager);
+            tags = host.GetService<ITagService>();
+            return host;
         }
 
         private static long Count<T>(IEnumerable<T> source)
@@ -204,7 +202,7 @@ namespace NexusFramework.Core.Tests.Performance
         }
 
         /// <summary>把一批 int 预先生成好，避免把测试自身的分配计入被测操作。</summary>
-        private static int[] CreateCarriers(CarrierManager manager, int typeId, int count)
+        private static int[] CreateCarriers(BaseCarrierService manager, int typeId, int count)
         {
             var ids = new int[count];
             for (var i = 0; i < count; i++)
@@ -255,7 +253,7 @@ namespace NexusFramework.Core.Tests.Performance
         {
             foreach (var n in CreateScales)
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var ids = new int[n];
 
                 var result = Perf.Run($"CreateCarrier n={n}", n, () =>
@@ -268,7 +266,6 @@ namespace NexusFramework.Core.Tests.Performance
                 Assert.That(manager.TotalCarrierCount, Is.EqualTo(n));
 
                 Perf.LogMemory($"created {n} carriers (empty trait map each)");
-                manager.Dispose();
             }
         }
 
@@ -281,7 +278,7 @@ namespace NexusFramework.Core.Tests.Performance
         {
             foreach (var n in CreateScales)
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var ids = CreateCarriers(manager, typeId, n);
 
                 var result = Perf.Run($"DestroyCarrier n={n} indexes=0", n, () =>
@@ -292,7 +289,6 @@ namespace NexusFramework.Core.Tests.Performance
 
                 Assert.That(manager.TotalCarrierCount, Is.Zero);
                 Perf.LogMemory($"destroyed {n} carriers");
-                manager.Dispose();
             }
         }
 
@@ -306,7 +302,7 @@ namespace NexusFramework.Core.Tests.Performance
             const int n = 100_000;
             foreach (var indexCount in new[] { 0, 1, 8, 32 })
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var indexes = new List<CarrierIndex<int>>(indexCount);
                 for (var k = 0; k < indexCount; k++)
                 {
@@ -328,7 +324,6 @@ namespace NexusFramework.Core.Tests.Performance
 
                 Assert.That(result.Operations, Is.EqualTo(n));
                 Assert.That(manager.TotalCarrierCount, Is.Zero);
-                manager.Dispose();
             }
         }
 
@@ -340,16 +335,16 @@ namespace NexusFramework.Core.Tests.Performance
         public void Trait_Operations_100k()
         {
             const int n = 100_000;
-            var manager = NewManager(out var typeId);
+            using var host = NewManager(out var typeId, out var manager);
             var ids = CreateCarriers(manager, typeId, n);
 
-            // 预生成 trait 实例，使 AddTrait 测量只反映框架开销。
-            var traits = new IDataTrait[n][];
+            // 预生成创建描述；测量服务挂载，不计入测试准备 JSON 的成本。
+            var traits = new string[n][];
             for (var i = 0; i < n; i++)
-                traits[i] = new IDataTrait[]
+                traits[i] = new[]
                 {
-                    new PerfTraitA { a = i }, new PerfTraitB { b = i },
-                    new PerfTraitC { c = i }, new PerfTraitD { d = i }
+                    new PerfTraitA { a = i }.ToJson(), new PerfTraitB { b = i }.ToJson(),
+                    new PerfTraitC { c = i }.ToJson(), new PerfTraitD { d = i }.ToJson()
                 };
 
             Perf.Run("AddTrait x4", n * 4, () =>
@@ -358,22 +353,22 @@ namespace NexusFramework.Core.Tests.Performance
                 {
                     var row = traits[i];
                     var id = ids[i];
-                    manager.AddTrait(id, (PerfTraitA)row[0]);
-                    manager.AddTrait(id, (PerfTraitB)row[1]);
-                    manager.AddTrait(id, (PerfTraitC)row[2]);
-                    manager.AddTrait(id, (PerfTraitD)row[3]);
+                    manager.AddTrait(id, typeof(PerfTraitA), row[0]);
+                    manager.AddTrait(id, typeof(PerfTraitB), row[1]);
+                    manager.AddTrait(id, typeof(PerfTraitC), row[2]);
+                    manager.AddTrait(id, typeof(PerfTraitD), row[3]);
                 }
             });
 
-            Perf.Run("GetTrait x4 (hit)", n * 4, () =>
+            Perf.Run("GetTrait cold copies x4", n * 4, () =>
             {
                 for (var i = 0; i < n; i++)
                 {
                     var id = ids[i];
-                    if (manager.GetTrait<PerfTraitA>(id) != null) _sink++;
-                    if (manager.GetTrait<PerfTraitB>(id) != null) _sink++;
-                    if (manager.GetTrait<PerfTraitC>(id) != null) _sink++;
-                    if (manager.GetTrait<PerfTraitD>(id) != null) _sink++;
+                    _sink += manager.GetTrait<PerfTraitA>(id)?.a ?? 0;
+                    _sink += manager.GetTrait<PerfTraitB>(id)?.b ?? 0;
+                    _sink += manager.GetTrait<PerfTraitC>(id)?.c ?? 0;
+                    _sink += manager.GetTrait<PerfTraitD>(id)?.d ?? 0;
                 }
             });
 
@@ -389,10 +384,10 @@ namespace NexusFramework.Core.Tests.Performance
                 }
             });
 
-            Perf.Run("GetAllTraits (4 traits each)", n, () =>
+            Perf.Run("GetTraitTypes (4 traits each)", n, () =>
             {
                 for (var i = 0; i < n; i++)
-                    _sink += Count(manager.GetAllTraits(ids[i]));
+                    _sink += Count(manager.GetTraitTypes(ids[i]));
             });
 
             Perf.Run("RemoveTrait x4", n * 4, () =>
@@ -408,7 +403,6 @@ namespace NexusFramework.Core.Tests.Performance
             });
 
             Perf.LogMemory($"trait ops done on {n} carriers");
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -420,11 +414,10 @@ namespace NexusFramework.Core.Tests.Performance
         {
             foreach (var n in CreateScales)
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var ids = CreateCarriers(manager, typeId, n);
-                var shared = new PerfTraitA();
                 for (var i = 0; i < n; i++)
-                    manager.AddTrait(ids[i], shared);
+                    manager.AddTrait<PerfTraitA>(ids[i]);
 
                 var iterations = Math.Max(5, 2_000_000 / n);
                 for (var i = 0; i < Math.Min(iterations, 5); i++)
@@ -438,7 +431,6 @@ namespace NexusFramework.Core.Tests.Performance
                     });
 
                 Assert.That(result.Operations, Is.EqualTo(iterations));
-                manager.Dispose();
             }
         }
 
@@ -451,11 +443,10 @@ namespace NexusFramework.Core.Tests.Performance
         {
             foreach (var n in CreateScales)
             {
-                var manager = NewManager(out var typeId);
+                using var host = NewManager(out var typeId, out var manager);
                 var ids = CreateCarriers(manager, typeId, n);
-                var shared = new PerfTraitB();
                 for (var i = 0; i < n; i++)
-                    manager.AddTrait(ids[i], shared);
+                    manager.AddTrait<PerfTraitB>(ids[i]);
 
                 var iterations = Math.Max(5, 2_000_000 / n);
                 for (var i = 0; i < Math.Min(iterations, 5); i++)
@@ -484,8 +475,6 @@ namespace NexusFramework.Core.Tests.Performance
                     for (var i = 0; i < iterations; i++)
                         _sink += manager.GetCarrierCount(typeId);
                 });
-
-                manager.Dispose();
             }
         }
 
@@ -504,7 +493,7 @@ namespace NexusFramework.Core.Tests.Performance
         [Test]
         public void Tag_AddAndCheck_Throughput()
         {
-            var manager = NewTaggedManager(out var typeId, out var tags);
+            using var host = NewTaggedManager(out var typeId, out var manager, out var tags);
             var ids = CreateCarriers(manager, typeId, TagCarrierCount);
 
             var keys = new string[TagsPerCarrier];
@@ -563,7 +552,6 @@ namespace NexusFramework.Core.Tests.Performance
             });
 
             Perf.LogMemory($"tag ops done on {TagCarrierCount} carriers");
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -576,7 +564,7 @@ namespace NexusFramework.Core.Tests.Performance
             const int carriersPerSlot = 10;
             foreach (var slotCount in new[] { 100, 1_000, 10_000 })
             {
-                var manager = NewTaggedManager(out var typeId, out var tags);
+                using var host = NewTaggedManager(out var typeId, out var manager, out var tags);
                 var ids = CreateCarriers(manager, typeId, slotCount * carriersPerSlot);
 
                 for (var s = 0; s < slotCount; s++)
@@ -593,8 +581,6 @@ namespace NexusFramework.Core.Tests.Performance
                         for (var i = 0; i < iterations; i++)
                             _sink += Count(tags.FindCarriersWithTag($"perf.{i % slotCount:x}"));
                     });
-
-                manager.Dispose();
             }
         }
 
@@ -606,7 +592,7 @@ namespace NexusFramework.Core.Tests.Performance
         public void Tag_FindCarriersWithTags_Combinations()
         {
             const int carriers = 20_000;
-            var manager = NewTaggedManager(out var typeId, out var tags);
+            using var host = NewTaggedManager(out var typeId, out var manager, out var tags);
             var ids = CreateCarriers(manager, typeId, carriers);
 
             for (var i = 0; i < carriers; i++)
@@ -638,8 +624,6 @@ namespace NexusFramework.Core.Tests.Performance
                 for (var i = 0; i < iterations; i++)
                     _sink += Count(tags.FindCarriersWithTags(noneQuery));
             });
-
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -650,7 +634,7 @@ namespace NexusFramework.Core.Tests.Performance
         public void CarrierIndex_Operations_100k()
         {
             const int n = 100_000;
-            var manager = NewManager(out var typeId);
+            using var host = NewManager(out var typeId, out var manager);
             var ids = CreateCarriers(manager, typeId, n);
 
             var index = new CarrierIndex<int>("perf.index.bind");
@@ -688,7 +672,6 @@ namespace NexusFramework.Core.Tests.Performance
             });
 
             Assert.That(index.EntryCount, Is.EqualTo(1));
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -700,7 +683,7 @@ namespace NexusFramework.Core.Tests.Performance
         {
             const int n = 100_000;
             const int groupCount = 100;
-            var manager = NewManager(out var typeId);
+            using var host = NewManager(out var typeId, out var manager);
             var ids = CreateCarriers(manager, typeId, n);
 
             var group = new CarrierGroupIndex<int>("perf.group.flags");
@@ -732,7 +715,6 @@ namespace NexusFramework.Core.Tests.Performance
             });
 
             Assert.That(group.EntryCount, Is.Zero);
-            manager.Dispose();
         }
     }
 }

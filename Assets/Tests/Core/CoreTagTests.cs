@@ -9,11 +9,13 @@ using NUnit.Framework;
 namespace NexusFramework.Core.Tests
 {
     /// <summary>
-    ///     最小 Core Architecture，不依赖 GAS，供 Tag 独立测试使用。
+    ///     最小 Core Architecture，不依赖 GAS，供托管 Carrier、Tag 与压测使用。
     /// </summary>
     internal class CoreTestArchitecture : Architecture
     {
         public override string ArchitectureType => "CoreTest";
+
+        protected override void RegisterComponents() => RegisterCoreDefaults();
 
         protected override void OnInit()
         {
@@ -80,10 +82,16 @@ namespace NexusFramework.Core.Tests
     {
         private TagRuntimeIndex index;
 
+        private static TagRuntimeIndex CreateIndex()
+        {
+            var ids = new IDService();
+            return new TagRuntimeIndex(ids, new IdDomainAccess(ids, "core.tag"));
+        }
+
         [SetUp]
         public void SetUp()
         {
-            index = new TagRuntimeIndex();
+            index = CreateIndex();
         }
 
         [Test]
@@ -138,7 +146,7 @@ namespace NexusFramework.Core.Tests
         [Test]
         public void GetKey_WrongSlot_Throws()
         {
-            var otherIndex = new TagRuntimeIndex();
+            var otherIndex = CreateIndex();
             var slot = otherIndex.Intern("Other.Tag");
 
             Assert.Throws<ArgumentException>(() => index.GetKey(slot));
@@ -174,7 +182,7 @@ namespace NexusFramework.Core.Tests
     public class CarrierTagServiceTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
         private ITagService tagService;
 
         [SetUp]
@@ -182,8 +190,8 @@ namespace NexusFramework.Core.Tests
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
-            tagService = arch.GetTagService();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
+            tagService = arch.GetService<ITagService>();
         }
 
         [TearDown]
@@ -193,10 +201,10 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
-        public void GetTagService_ReturnsManagedImplementation()
+        public void GetService_ReturnsManagedTagImplementation()
         {
             Assert.That(tagService, Is.Not.Null);
-            Assert.That(tagService, Is.InstanceOf<CarrierTagService>());
+            Assert.That(tagService, Is.InstanceOf<BaseTagService>());
         }
 
         [Test]
@@ -211,24 +219,16 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
-        public void AddTag_WhenTagIndexRejectsKey_ReturnsFalse_AndLeavesNoSlotZero()
+        public void AddTag_InvalidKey_ReturnsFalse_AndLeavesNoSlotZero()
         {
             manager.RegisterType("Test");
             var c = manager.CreateCarrier("Test");
 
-            // 容量只够一个 tag：第二个 key 会被 KeyIndex 拒绝（IdOutOfRange）。
-            var limitedIndex = new KeyIndex("core.tag.limited",
-                new KeyIndexOptions(maxValue: 1, parseNamespace: false));
-            var limitedTags = new CarrierTagService(manager, limitedIndex);
-
-            Assert.That(limitedTags.AddTag(c, "First.Tag"), Is.True);
-            Assert.That(limitedTags.AddTag(c, "Second.Tag"), Is.False,
-                "索引拒绝时必须返回失败，不得挂载 slot 0");
-            Assert.That(limitedTags.GetTagCount(c), Is.EqualTo(1));
-
-            System.Collections.Generic.List<string> keys = null;
-            Assert.DoesNotThrow(() => { keys = limitedTags.GetTags(c).ToList(); });
-            Assert.That(keys, Has.Count.EqualTo(1));
+            // 容量上限由 KeyIndexTests 覆盖；这里验证服务层拒绝无效键时不留下挂载。
+            Assert.That(tagService.AddTag(c, "First.Tag"), Is.True);
+            Assert.That(tagService.AddTag(c, "First..Tag"), Is.False);
+            Assert.That(tagService.GetTagCount(c), Is.EqualTo(1));
+            Assert.That(tagService.GetTags(c).ToArray(), Is.EqualTo(new[] { "First.Tag" }));
         }
 
         [Test]
@@ -257,8 +257,8 @@ namespace NexusFramework.Core.Tests
 
             var arch2 = new CoreTestArchitecture();
             arch2.Initialize();
-            var manager2 = (CarrierManager)arch2.GetCarrierManager();
-            var tagService2 = arch2.GetTagService();
+            var manager2 = (BaseCarrierService)arch2.GetService<ICarrierService>();
+            var tagService2 = arch2.GetService<ITagService>();
             manager2.RegisterType("Test");
             var restored = manager2.DeserializeCarrier(json);
 
@@ -354,6 +354,25 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
+        public void AddTag_LiveCarrierWithClearedInitializedFlag_Succeeds()
+        {
+            manager.RegisterType("Test");
+            var carrier = manager.CreateCarrier("Test");
+            var wasInitialized = manager.Initialized;
+            manager.Initialized = false;
+            try
+            {
+                Assert.That(tagService.IsCarrierKnown(carrier), Is.True);
+                Assert.That(tagService.AddTag(carrier, "Item.Food"), Is.True);
+                Assert.That(tagService.HasExactTag(carrier, "Item.Food"), Is.True);
+            }
+            finally
+            {
+                manager.Initialized = wasInitialized;
+            }
+        }
+
+        [Test]
         public void IsCarrierKnown_InvalidId_ReturnsFalse()
         {
             Assert.That(tagService.IsCarrierKnown(0), Is.False);
@@ -368,7 +387,7 @@ namespace NexusFramework.Core.Tests
     public class CarrierTagServiceIdSpaceTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
         private ITagService tagService;
 
         [SetUp]
@@ -376,8 +395,8 @@ namespace NexusFramework.Core.Tests
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
-            tagService = arch.GetTagService();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
+            tagService = arch.GetService<ITagService>();
             manager.RegisterType("Test");
         }
 
@@ -398,16 +417,20 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
-        public void InternTag_CreatesAncestors()
+        public void InternTag_DeepImplicitAncestors_MatchTheirOwnPrefixes()
         {
-            var rootId = tagService.InternTag("物品");
-            var childId = tagService.InternTag("物品.食物.蘋果");
+            var leaf = tagService.InternTag("Item.Food.Fruit.Apple");
 
-            Assert.That(childId, Is.Not.EqualTo(rootId));
-            // 子 Tag 的祖先链里应有 rootId，因此 root 命中 child
-            Assert.That(tagService.MatchesOrIsAncestor(childId, rootId), Is.True);
-            // root 不是 child 的祖先
-            Assert.That(tagService.MatchesOrIsAncestor(rootId, childId), Is.False);
+            Assert.That(tagService.TryGetTagId("Item", out var root), Is.True);
+            Assert.That(tagService.TryGetTagId("Item.Food", out var food), Is.True);
+            Assert.That(tagService.TryGetTagId("Item.Food.Fruit", out var fruit), Is.True);
+
+            Assert.That(tagService.MatchesOrIsAncestor(leaf, root), Is.True);
+            Assert.That(tagService.MatchesOrIsAncestor(fruit, food), Is.True);
+            Assert.That(tagService.MatchesOrIsAncestor(fruit, root), Is.True);
+            Assert.That(tagService.MatchesOrIsAncestor(food, root), Is.True);
+            Assert.That(tagService.MatchesOrIsAncestor(food, fruit), Is.False);
+            Assert.That(tagService.MatchesOrIsAncestor(root, leaf), Is.False);
         }
 
         [TestCase(null)]
@@ -538,7 +561,7 @@ namespace NexusFramework.Core.Tests
     public class CarrierTagServiceBatchTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
         private ITagService tagService;
 
         [SetUp]
@@ -546,8 +569,8 @@ namespace NexusFramework.Core.Tests
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
-            tagService = arch.GetTagService();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
+            tagService = arch.GetService<ITagService>();
             manager.RegisterType("Test");
         }
 
@@ -677,52 +700,44 @@ namespace NexusFramework.Core.Tests
         }
     }
 
-    /// <summary>
-    ///     服务释放后的行为。释放应清空挂载关系，但不清理归架构所有的 key→slot 索引。
-    /// </summary>
+    /// <summary>由架构统一管理 Tag 挂载与 ID 域的生命周期。</summary>
     [TestFixture]
-    public class CarrierTagServiceDisposeTests
+    public class CarrierTagServiceLifecycleTests
     {
         [Test]
-        public void Dispose_ClearsTagMounts_ButKeepsSharedIndex()
+        public void ArchitectureDispose_ClearsTagMountsAndIdDomain()
         {
-            var arch = new CoreTestArchitecture();
-            arch.Initialize();
-            var manager = (CarrierManager)arch.GetCarrierManager();
-            var tagService = arch.GetTagService();
+            using var arch = CarrierTestHost.Start(out var manager);
+            var tagService = arch.GetService<ITagService>();
+            var ids = arch.GetService<IIdService>();
             manager.RegisterType("Test");
 
             var c = manager.CreateCarrier("Test");
-            tagService.AddTag(c, "物品.食物");
-            var id = tagService.InternTag("物品.食物");
-
-            tagService.Dispose();
-
-            Assert.That(tagService.GetTagCount(c), Is.EqualTo(0));
-            Assert.That(tagService.HasTag(c, "物品.食物"), Is.False);
-            Assert.That(tagService.FindCarriersWithTag("物品.食物").Count(), Is.EqualTo(0));
-            // core.tag 索引归架构 IdRegistry：服务释放不影响 key→slot 映射。
-            Assert.That(tagService.GetTagKey(id), Is.EqualTo("物品.食物"));
+            Assert.That(tagService.AddTag(c, "物品.食物"), Is.True);
+            Assert.That(tagService.TryGetTagId("物品.食物", out var id), Is.True);
+            Assert.That(ids.TryGetKey("core.tag", id, out _), Is.True);
 
             arch.Dispose();
+
+            Assert.That(tagService.GetTagCount(c), Is.EqualTo(0));
+            Assert.That(tagService.GetTags(c), Is.Empty);
+            Assert.That(tagService.FindCarriersWithTag("物品.食物"), Is.Empty);
+            Assert.That(ids.TryGetKey("core.tag", id, out _), Is.False);
         }
 
         [Test]
-        public void Init_KeepsSharedSlotSpace()
+        public void RepeatedArchitectureInitialize_KeepsSharedSlotSpace()
         {
-            var arch = new CoreTestArchitecture();
-            arch.Initialize();
-            var tagService = arch.GetTagService();
+            using var arch = CarrierTestHost.Start(out _);
+            var tagService = arch.GetService<ITagService>();
 
             var idBefore = tagService.InternTag("物品.食物");
-            tagService.Init();
-            var idAfter = tagService.InternTag("物品.食物");
+            arch.Initialize();
 
-            // 索引归架构所有，服务 Init 不应重置槽位空间。
+            Assert.That(arch.GetService<ITagService>(), Is.SameAs(tagService));
+            Assert.That(tagService.TryGetTagId("物品.食物", out var idAfter), Is.True);
             Assert.That(idAfter, Is.EqualTo(idBefore));
             Assert.That(tagService.GetTagKey(idAfter), Is.EqualTo("物品.食物"));
-
-            arch.Dispose();
         }
     }
 
@@ -730,7 +745,7 @@ namespace NexusFramework.Core.Tests
     public class CarrierManagerTagApiTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
         private ITagService tagService;
 
         [SetUp]
@@ -738,8 +753,8 @@ namespace NexusFramework.Core.Tests
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
-            tagService = arch.GetTagService();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
+            tagService = arch.GetService<ITagService>();
             manager.RegisterType("Test");
         }
 
@@ -822,6 +837,27 @@ namespace NexusFramework.Core.Tests
             Assert.That(tagService.HasNoneTags(c, new[] { "物品", "其他" }), Is.False);
         }
 
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("   ")]
+        [TestCase("Item..Food")]
+        [TestCase("Item. .Food")]
+        public void HasTagCombinations_InvalidKeyCountsAsNonMatch(string invalidKey)
+        {
+            var carrier = manager.CreateCarrier("Test");
+            Assert.That(tagService.AddTag(carrier, "Item.Food.Apple"), Is.True);
+
+            var matchingKeys = new[] { invalidKey, " Item . Food " };
+            var nonMatchingKeys = new[] { invalidKey, "Unknown.Tag" };
+
+            Assert.That(tagService.HasTag(carrier, invalidKey), Is.False);
+            Assert.That(tagService.HasAllTags(carrier, matchingKeys), Is.False);
+            Assert.That(tagService.HasAnyTag(carrier, matchingKeys), Is.True);
+            Assert.That(tagService.HasNoneTags(carrier, matchingKeys), Is.False);
+            Assert.That(tagService.HasAnyTag(carrier, nonMatchingKeys), Is.False);
+            Assert.That(tagService.HasNoneTags(carrier, nonMatchingKeys), Is.True);
+        }
+
         [Test]
         public void GetTags_ReturnsAllKeys()
         {
@@ -890,6 +926,27 @@ namespace NexusFramework.Core.Tests
             var query3 = new TagQuery(none: new[] { "物品.食物.蘋果" });
             var result3 = tagService.FindCarriersWithTags(query3);
             Assert.That(result3.Count(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public void FindCarriersWithTags_NoneOnly_StartsFromPreviouslyTaggedLiveCarriers()
+        {
+            var matching = manager.CreateCarrier("Test");
+            var excluded = manager.CreateCarrier("Test");
+            var removedLastTag = manager.CreateCarrier("Test");
+            var destroyed = manager.CreateCarrier("Test");
+            manager.CreateCarrier("Test");
+
+            Assert.That(tagService.AddTag(matching, "State.Ready"), Is.True);
+            Assert.That(tagService.AddTag(excluded, "State.Blocked.Temporary"), Is.True);
+            Assert.That(tagService.AddTag(removedLastTag, "State.Blocked"), Is.True);
+            Assert.That(tagService.RemoveTag(removedLastTag, "State.Blocked"), Is.True);
+            Assert.That(tagService.AddTag(destroyed, "State.Ready"), Is.True);
+            Assert.That(manager.DestroyCarrier(destroyed), Is.True);
+
+            var query = new TagQuery(none: new[] { "State.Blocked" });
+
+            Assert.That(tagService.FindCarriersWithTags(query), Is.EquivalentTo(new[] { matching, removedLastTag }));
         }
 
         [Test]
@@ -969,7 +1026,7 @@ namespace NexusFramework.Core.Tests
     public class TagEventTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
         private ITagService tagService;
 
         [SetUp]
@@ -977,8 +1034,8 @@ namespace NexusFramework.Core.Tests
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
-            tagService = arch.GetTagService();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
+            tagService = arch.GetService<ITagService>();
             manager.RegisterType("Test");
         }
 
@@ -1074,10 +1131,10 @@ namespace NexusFramework.Core.Tests
             arch1.Initialize();
             arch2.Initialize();
 
-            var m1 = (CarrierManager)arch1.GetCarrierManager();
-            var m2 = (CarrierManager)arch2.GetCarrierManager();
-            var t1 = arch1.GetTagService();
-            var t2 = arch2.GetTagService();
+            var m1 = (BaseCarrierService)arch1.GetService<ICarrierService>();
+            var m2 = (BaseCarrierService)arch2.GetService<ICarrierService>();
+            var t1 = arch1.GetService<ITagService>();
+            var t2 = arch2.GetService<ITagService>();
             m1.RegisterType("Test");
             m2.RegisterType("Test");
 
@@ -1101,14 +1158,14 @@ namespace NexusFramework.Core.Tests
     public class TraitReverseIndexTests
     {
         private CoreTestArchitecture arch;
-        private CarrierManager manager;
+        private BaseCarrierService manager;
 
         [SetUp]
         public void SetUp()
         {
             arch = new CoreTestArchitecture();
             arch.Initialize();
-            manager = (CarrierManager)arch.GetCarrierManager();
+            manager = (BaseCarrierService)arch.GetService<ICarrierService>();
             manager.RegisterType("Test");
         }
 
@@ -1124,8 +1181,8 @@ namespace NexusFramework.Core.Tests
             var c1 = manager.CreateCarrier("Test");
             var c2 = manager.CreateCarrier("Test");
 
-            manager.AddTrait(c1, new BasicInfoTrait("甲"));
-            manager.AddTrait(c2, new BasicInfoTrait("乙"));
+            manager.AddFixtureTrait(c1, new BasicInfoTrait("甲"));
+            manager.AddFixtureTrait(c2, new BasicInfoTrait("乙"));
 
             var carriers = manager.FindCarriersWithTrait<BasicInfoTrait>();
             Assert.That(carriers.Count(), Is.EqualTo(2));
@@ -1135,7 +1192,7 @@ namespace NexusFramework.Core.Tests
         public void RemoveTrait_CleansReverseIndex()
         {
             var c = manager.CreateCarrier("Test");
-            manager.AddTrait(c, new BasicInfoTrait("甲"));
+            manager.AddFixtureTrait(c, new BasicInfoTrait("甲"));
 
             manager.RemoveTrait<BasicInfoTrait>(c);
             Assert.That(manager.FindCarriersWithTrait<BasicInfoTrait>().Count(), Is.EqualTo(0));
@@ -1145,7 +1202,7 @@ namespace NexusFramework.Core.Tests
         public void DestroyCarrier_CleansTraitReverseIndex()
         {
             var c = manager.CreateCarrier("Test");
-            manager.AddTrait(c, new BasicInfoTrait("甲"));
+            manager.AddFixtureTrait(c, new BasicInfoTrait("甲"));
 
             manager.DestroyCarrier(c);
             Assert.That(manager.FindCarriersWithTrait<BasicInfoTrait>().Count(), Is.EqualTo(0));

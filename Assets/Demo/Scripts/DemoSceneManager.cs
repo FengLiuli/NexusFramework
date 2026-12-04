@@ -91,8 +91,9 @@ namespace NexusFramework.GAS.Demo
         {
             _arch = new DemoGameArchitecture();
             _arch.Initialize();
-            _arch.GetCarrierManager().RegisterType("Hero");
-            _arch.GetCarrierManager().RegisterType("Enemy");
+            var carriers = _arch.GetService<ICarrierService>();
+            carriers.RegisterType("Hero");
+            carriers.RegisterType("Enemy");
             _em = _arch.GetService<WorldService>().EntityManager;
             _abilityService = _arch.GetService<AbilityService>();
             _attributeService = _arch.GetService<AttributeService>();

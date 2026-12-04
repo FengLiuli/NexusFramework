@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using NexusFramework.DataCarrier;
-using NexusFramework.Identity;
 using UnityEngine;
 
 namespace NexusFramework
@@ -18,7 +17,9 @@ namespace NexusFramework
         Initialized,
         Paused,
         Shutting,
-        Shutdown
+        Shutdown,
+        InitializationFailed,
+        ShutdownFailed
     }
 
     #endregion
@@ -111,15 +112,6 @@ namespace NexusFramework
         void SendEvent<T>(T e) where T : struct;
         IUnRegister RegisterEvent<T>(Action<T> onEvent) where T : struct;
         void UnregisterEvent<T>(Action<T> onEvent) where T : struct;
-
-        // 内置CarrierManager
-        ICarrierManager GetCarrierManager();
-
-        // 内置TagService
-        ITagService GetTagService();
-
-        // 内置ID注册表
-        IdRegistry GetIdRegistry();
     }
 
     #endregion
@@ -186,6 +178,11 @@ namespace NexusFramework
     /// <summary>
     ///     可以初始化
     /// </summary>
+    public interface IComponentDependencies
+    {
+        IReadOnlyCollection<Type> RequiredContracts { get; }
+    }
+
     public interface ICanInit
     {
         bool Initialized { get; set; }
@@ -327,34 +324,34 @@ namespace NexusFramework
     {
         public static bool IsCarrierValid(this ICanGetCarrier self, int carrierId)
         {
-            return self.Architecture.GetCarrierManager().IsCarrierValid(carrierId);
+            return self.Architecture.GetService<ICarrierService>().IsCarrierValid(carrierId);
         }
 
         public static int GetCarrierTypeId(this ICanGetCarrier self, int carrierId)
         {
-            return self.Architecture.GetCarrierManager().GetCarrierTypeId(carrierId);
+            return self.Architecture.GetService<ICarrierService>().GetCarrierTypeId(carrierId);
         }
 
         public static IEnumerable<int> GetCarriersByTypeId(this ICanGetCarrier self, int typeId)
         {
-            return self.Architecture.GetCarrierManager().GetCarriersByType(typeId);
+            return self.Architecture.GetService<ICarrierService>().GetCarriersByType(typeId);
         }
         
         public static IEnumerable<int> GetCarriersByTypeName(this ICanGetCarrier self, string typeName)
         {
-            var typeId = self.Architecture.GetCarrierManager().GetTypeId(typeName);
-            return self.Architecture.GetCarrierManager().GetCarriersByType(typeId);
+            var typeId = self.Architecture.GetService<ICarrierService>().GetTypeId(typeName);
+            return self.Architecture.GetService<ICarrierService>().GetCarriersByType(typeId);
         }
 
         public static IEnumerable<int> FindCarriersWithTrait<T>(this ICanGetCarrier self)
             where T : class, IDataTrait
         {
-            return self.Architecture.GetCarrierManager().FindCarriersWithTrait<T>();
+            return self.Architecture.GetService<ICarrierService>().FindCarriersWithTrait<T>();
         }
 
         public static IEnumerable<int> FindCarriersWithTraits(this ICanGetCarrier self, params Type[] traitTypes)
         {
-            return self.Architecture.GetCarrierManager().FindCarriersWithTraits(traitTypes);
+            return self.Architecture.GetService<ICarrierService>().FindCarriersWithTraits(traitTypes);
         }
         
         
@@ -362,43 +359,43 @@ namespace NexusFramework
         // 只读的特征访问方法（用于Query等只读组件）
         public static T GetTrait<T>(this ICanGetCarrier self, int carrierId) where T : class, IDataTrait
         {
-            return self.Architecture.GetCarrierManager().GetTrait<T>(carrierId);
+            return self.Architecture.GetService<ICarrierService>().GetTrait<T>(carrierId);
         }
 
         public static bool HasTrait<T>(this ICanGetCarrier self, int carrierId) where T : class, IDataTrait
         {
-            return self.Architecture.GetCarrierManager().HasTrait<T>(carrierId);
+            return self.Architecture.GetService<ICarrierService>().HasTrait<T>(carrierId);
         }
 
         public static IEnumerable<IDataTrait> GetAllTraits(this ICanGetCarrier self, int carrierId)
         {
-            return self.Architecture.GetCarrierManager().GetAllTraits(carrierId);
+            return self.Architecture.GetService<ICarrierService>().GetAllTraits(carrierId);
         }
 
         public static IEnumerable<Type> GetTraitTypes(this ICanGetCarrier self, int carrierId)
         {
-            return self.Architecture.GetCarrierManager().GetTraitTypes(carrierId);
+            return self.Architecture.GetService<ICarrierService>().GetTraitTypes(carrierId);
         }
 
         // 类型注册和查询方法
-        public static int RegisterCarrierType(this ICanGetCarrier self, string typeName)
+        public static int RegisterCarrierType(this ICanCreateCarrier self, string typeName)
         {
-            return self.Architecture.GetCarrierManager().RegisterType(typeName);
+            return self.Architecture.GetService<ICarrierService>().RegisterType(typeName);
         }
 
         public static bool IsCarrierTypeRegistered(this ICanGetCarrier self, string typeName)
         {
-            return self.Architecture.GetCarrierManager().IsTypeRegistered(typeName);
+            return self.Architecture.GetService<ICarrierService>().IsTypeRegistered(typeName);
         }
 
         public static int GetCarrierTypeId(this ICanGetCarrier self, string typeName)
         {
-            return self.Architecture.GetCarrierManager().GetTypeId(typeName);
+            return self.Architecture.GetService<ICarrierService>().GetTypeId(typeName);
         }
 
         public static string GetCarrierTypeName(this ICanGetCarrier self, int typeId)
         {
-            return self.Architecture.GetCarrierManager().GetTypeName(typeId);
+            return self.Architecture.GetService<ICarrierService>().GetTypeName(typeId);
         }
         
     }
@@ -410,12 +407,12 @@ namespace NexusFramework
     {
         public static int CreateCarrier(this ICanCreateCarrier self, int typeId)
         {
-            return self.Architecture.GetCarrierManager().CreateCarrier(typeId);
+            return self.Architecture.GetService<ICarrierService>().CreateCarrier(typeId);
         }
 
         public static int CreateCarrier(this ICanCreateCarrier self, string typeName)
         {
-            var manager = self.Architecture.GetCarrierManager();
+            var manager = self.Architecture.GetService<ICarrierService>();
             if (!manager.IsTypeRegistered(typeName)) manager.RegisterType(typeName);
             var typeId = manager.GetTypeId(typeName);
             return manager.CreateCarrier(typeId);
@@ -423,37 +420,15 @@ namespace NexusFramework
 
         public static int CreateCarrier(this IArchitecture self, string typeName)
         {
-            var manager = self.GetCarrierManager();
+            var manager = self.GetService<ICarrierService>();
             if (!manager.IsTypeRegistered(typeName)) manager.RegisterType(typeName);
             var typeId = manager.GetTypeId(typeName);
             return manager.CreateCarrier(typeId);
         }
 
-        // 添加指定ID创建载体的扩展方法
-        public static bool CreateCarrier(this ICanCreateCarrier self, int typeId, ulong uniqueId)
-        {
-            return self.Architecture.GetCarrierManager().CreateCarrier(typeId, uniqueId);
-        }
-
-        public static bool CreateCarrier(this ICanCreateCarrier self, string typeName, ulong uniqueId)
-        {
-            var manager = self.Architecture.GetCarrierManager();
-            if (!manager.IsTypeRegistered(typeName)) manager.RegisterType(typeName);
-            var typeId = manager.GetTypeId(typeName);
-            return manager.CreateCarrier(typeId, uniqueId);
-        }
-
-        public static bool CreateCarrier(this IArchitecture self, string typeName, ulong uniqueId)
-        {
-            var manager = self.GetCarrierManager();
-            if (!manager.IsTypeRegistered(typeName)) manager.RegisterType(typeName);
-            var typeId = manager.GetTypeId(typeName);
-            return manager.CreateCarrier(typeId, uniqueId);
-        }
-
         public static bool DestroyCarrier(this ICanCreateCarrier self, int carrierId)
         {
-            return self.Architecture.GetCarrierManager().DestroyCarrier(carrierId);
+            return self.Architecture.GetService<ICarrierService>().DestroyCarrier(carrierId);
         }
     }
 
@@ -462,26 +437,26 @@ namespace NexusFramework
     /// </summary>
     public static class CanManageCarrierTraitExtension
     {
-        public static bool AddTrait<T>(this ICanManageCarrierTrait self, int carrierId, T trait)
+        public static bool AddTrait<T>(this ICanManageCarrierTrait self, int carrierId)
             where T : class, IDataTrait
         {
-            return self.Architecture.GetCarrierManager().AddTrait(carrierId, trait);
+            return self.Architecture.GetService<ICarrierService>().AddTrait<T>(carrierId);
         }
 
         public static bool RemoveTrait<T>(this ICanManageCarrierTrait self, int carrierId)
             where T : class, IDataTrait
         {
-            return self.Architecture.GetCarrierManager().RemoveTrait<T>(carrierId);
+            return self.Architecture.GetService<ICarrierService>().RemoveTrait<T>(carrierId);
         }
 
         public static IEnumerable<IDataTrait> GetAllTraits(this ICanManageCarrierTrait self, int carrierId)
         {
-            return self.Architecture.GetCarrierManager().GetAllTraits(carrierId);
+            return self.Architecture.GetService<ICarrierService>().GetAllTraits(carrierId);
         }
 
         public static IEnumerable<Type> GetTraitTypes(this ICanManageCarrierTrait self, int carrierId)
         {
-            return self.Architecture.GetCarrierManager().GetTraitTypes(carrierId);
+            return self.Architecture.GetService<ICarrierService>().GetTraitTypes(carrierId);
         }
     }
 
@@ -492,37 +467,37 @@ namespace NexusFramework
     {
         public static bool HasExactTag(this ICanGetCarrierTag self, int carrierId, string key)
         {
-            return self.Architecture.GetTagService().HasExactTag(carrierId, key);
+            return self.Architecture.GetService<ITagService>().HasExactTag(carrierId, key);
         }
 
         public static bool HasTag(this ICanGetCarrierTag self, int carrierId, string key)
         {
-            return self.Architecture.GetTagService().HasTag(carrierId, key);
+            return self.Architecture.GetService<ITagService>().HasTag(carrierId, key);
         }
 
         public static bool HasAllTags(this ICanGetCarrierTag self, int carrierId, IEnumerable<string> keys)
         {
-            return self.Architecture.GetTagService().HasAllTags(carrierId, keys);
+            return self.Architecture.GetService<ITagService>().HasAllTags(carrierId, keys);
         }
 
         public static bool HasAnyTag(this ICanGetCarrierTag self, int carrierId, IEnumerable<string> keys)
         {
-            return self.Architecture.GetTagService().HasAnyTag(carrierId, keys);
+            return self.Architecture.GetService<ITagService>().HasAnyTag(carrierId, keys);
         }
 
         public static bool HasNoneTags(this ICanGetCarrierTag self, int carrierId, IEnumerable<string> keys)
         {
-            return self.Architecture.GetTagService().HasNoneTags(carrierId, keys);
+            return self.Architecture.GetService<ITagService>().HasNoneTags(carrierId, keys);
         }
 
         public static IEnumerable<int> FindCarriersWithTag(this ICanGetCarrierTag self, string key)
         {
-            return self.Architecture.GetTagService().FindCarriersWithTag(key);
+            return self.Architecture.GetService<ITagService>().FindCarriersWithTag(key);
         }
 
         public static IEnumerable<int> FindCarriersWithTags(this ICanGetCarrierTag self, TagQuery query)
         {
-            return self.Architecture.GetTagService().FindCarriersWithTags(query);
+            return self.Architecture.GetService<ITagService>().FindCarriersWithTags(query);
         }
     }
 
@@ -533,12 +508,12 @@ namespace NexusFramework
     {
         public static bool AddTag(this ICanManageCarrierTag self, int carrierId, string key)
         {
-            return self.Architecture.GetTagService().AddTag(carrierId, key);
+            return self.Architecture.GetService<ITagService>().AddTag(carrierId, key);
         }
 
         public static bool RemoveTag(this ICanManageCarrierTag self, int carrierId, string key)
         {
-            return self.Architecture.GetTagService().RemoveTag(carrierId, key);
+            return self.Architecture.GetService<ITagService>().RemoveTag(carrierId, key);
         }
     }
 
@@ -549,24 +524,24 @@ namespace NexusFramework
     public static class CanGetCarrierIndexExtension
     {
         /// <summary>注册索引表并返回它，便于字段内联注册。重名（不同实例）被拒绝。</summary>
-        public static TIndex RegisterCarrierIndex<TIndex>(this ICanGetCarrier self, TIndex index)
+        public static TIndex RegisterCarrierIndex<TIndex>(this ICanManageCarrierTrait self, TIndex index)
             where TIndex : class, ICarrierIndex
         {
-            self.Architecture.GetCarrierManager().RegisterIndex(index);
+            self.Architecture.GetService<ICarrierService>().RegisterIndex(index);
             return index;
         }
 
         /// <summary>按表名注销索引。返回是否确实移除。</summary>
-        public static bool UnregisterCarrierIndex(this ICanGetCarrier self, string name)
+        public static bool UnregisterCarrierIndex(this ICanManageCarrierTrait self, string name)
         {
-            return self.Architecture.GetCarrierManager().UnregisterIndex(name);
+            return self.Architecture.GetService<ICarrierService>().UnregisterIndex(name);
         }
 
         /// <summary>按表名 + 类型安全取用索引。名字不存在或类型不符返回 false。</summary>
-        public static bool TryGetCarrierIndex<TIndex>(this ICanGetCarrier self, string name, out TIndex index)
+        public static bool TryGetCarrierIndex<TIndex>(this ICanManageCarrierTrait self, string name, out TIndex index)
             where TIndex : class, ICarrierIndex
         {
-            return self.Architecture.GetCarrierManager().TryGetIndex(name, out index);
+            return self.Architecture.GetService<ICarrierService>().TryGetIndex(name, out index);
         }
     }
 

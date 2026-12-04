@@ -20,67 +20,38 @@ namespace NexusFramework.GAS.Services
     ///         供 Burst 热路径使用。
     ///     </para>
     /// </summary>
-    public class EcsTagService : AbstractService, ITagService
+    public class EcsTagService : AbstractService, ITagService, IIdDomainConsumer
     {
-        /// <summary>
-        ///     Tag 键 ↔ id 映射。id 来自配置表的 Tag Code，通过 <see cref="KeyIndex.TryRegister" />
-        ///     显式绑定；索引可注入（归架构 <see cref="IdRegistry" />），也可自建。
-        /// </summary>
-        private readonly KeyIndex mTagIndex;
-
-        /// <summary>索引是否由本服务自建；注入索引的生命周期归 IdRegistry。</summary>
-        private readonly bool mOwnsTagIndex;
-
-        private ICarrierEventCallback mEventCallback;
-
-        public EcsTagService(IArchitecture architecture) : this(architecture, null)
-        {
-        }
-
-        public EcsTagService(IArchitecture architecture, KeyIndex tagIndex)
-        {
-            // 本服务经 Architecture.CreateTagService() 创建后直接进 IOC 容器，
-            // 不走 RegisterService<T>()，因此必须在此显式补上基类的 Architecture——
-            // 否则 AbstractService 的 GetService/GetModel 扩展方法全部 NRE。
-            Architecture = architecture;
-            mOwnsTagIndex = tagIndex == null;
-            mTagIndex = tagIndex ?? new KeyIndex("gas.tag", new KeyIndexOptions(parseNamespace: false));
-        }
+        private IIdService mIds;
+        private IdDomainAccess mIdAccess;
 
         #region 生命周期
 
+        void IIdDomainConsumer.BindIdDomain(IIdService ids, IdDomainAccess access)
+        {
+            if (ids == null) throw new ArgumentNullException(nameof(ids));
+            if (access == null) throw new ArgumentNullException(nameof(access));
+            if (mIdAccess != null) throw new InvalidOperationException("The tag ID domain is already bound.");
+
+            mIds = ids;
+            mIdAccess = access;
+        }
+
         protected override void OnInit()
         {
-            // 此处刻意不做任何事。
-            // 单例创建需要 WorldService 已就绪，但 InitAll 的遍历顺序不保证
-            // WorldService 先于本服务初始化——ECS 单例的建立与 Tag 层级烘焙
-            // 一律推迟到 RebuildTagMap()（由 GASArchitecture.OnInitialized 调用，
-            // 那时全部 Service/Model 均已完成初始化）。
+            // 单例创建和层级烘焙推迟到 GASArchitecture.OnInitialized，等待配置和 World 就绪。
         }
 
         protected override void OnDeinit()
         {
-            if (mOwnsTagIndex)
-                mTagIndex.Clear();
-        }
-
-        public void Dispose()
-        {
-            // NativeContainer 由 WorldService.OnDeinit 统一回收，
-            // 此处只清理托管状态。
-            if (mOwnsTagIndex)
-                mTagIndex.Clear();
-            mEventCallback = null;
-        }
-
-        public void SetEventCallback(ICarrierEventCallback callback)
-        {
-            mEventCallback = callback;
+            // ID 域和 NativeContainer 分别由 ID 服务与 WorldService 回收。
+            mIds = null;
+            mIdAccess = null;
         }
 
         public bool IsCarrierKnown(int carrierId)
         {
-            return Architecture.GetCarrierManager().IsCarrierValid(carrierId);
+            return Architecture.GetService<ICarrierService>().IsCarrierValid(carrierId);
         }
 
         public void OnCarrierDestroyed(int carrierId)
@@ -93,53 +64,41 @@ namespace NexusFramework.GAS.Services
 
         #region 烘焙
 
-        /// <summary>
-        ///     按配置表的 Tag 层级重建 <see cref="SingletonGameplayTagMap"/>。
-        ///     必须在 <c>ConfigModel</c> 填充完毕、<c>WorldService</c> 就绪后调用。
-        ///     <para>
-        ///         修复说明：此前 <c>TagService.OnInit</c> 取到 hierarchy 后即丢弃，
-        ///         只建了张空表，导致 <c>IsTagAIncludeTagB</c> 因查不到键恒返回 false，
-        ///         所有层级匹配退化为"永不匹配"。
-        ///     </para>
-        /// </summary>
-        public void RebuildTagMap()
+        /// <summary>启动时烘焙配置 Code 和层级，仅在配置与 World 均就绪后调用。</summary>
+        internal void BakeTagMap()
         {
+            var nodes = Architecture.GetModel<ConfigModel>().GetTagHierarchy().Tags;
             var em = GetEntityManager();
-            EnsureTagMapSingleton(em);
+            var singleton = em.CreateSingleton<SingletonGameplayTagMap>();
+            var map = new NativeHashMap<int, ComGameplayTag>(Math.Max(1, nodes?.Length ?? 0), Allocator.Persistent);
+            em.SetComponentData(singleton, new SingletonGameplayTagMap { Map = map });
 
-            var hierarchy = Architecture.GetModel<ConfigModel>().GetTagHierarchy();
-            var nodes = hierarchy.Tags;
             if (nodes == null || nodes.Length == 0)
             {
                 Debug.LogWarning("[EcsTagService] 标签层级为空，Tag 匹配将不可用");
                 return;
             }
 
-            BuildIdMaps(nodes);
-
-            var parentsByCode = BuildParentLinks(nodes);
+            var codes = BindTagCodes(nodes);
+            var parentsByCode = BuildParentLinks(codes);
             var childrenByCode = BuildChildLinks(parentsByCode);
-            WriteTagMap(nodes, parentsByCode, childrenByCode);
-
-            Debug.Log($"[EcsTagService] 已烘焙 {nodes.Length} 个标签");
-        }
-
-        private static void EnsureTagMapSingleton(EntityManager em)
-        {
-            var query = em.CreateEntityQuery(ComponentType.ReadOnly<SingletonGameplayTagMap>());
-            if (!query.IsEmptyIgnoreFilter) return;
-
-            em.CreateSingleton(new SingletonGameplayTagMap
+            foreach (var code in codes)
             {
-                Map = new NativeHashMap<int, ComGameplayTag>(256, Allocator.Persistent)
-            });
+                map.Add(code, new ComGameplayTag
+                {
+                    Code = code,
+                    Parents = ToNativeArray(parentsByCode, code),
+                    Children = ToNativeArray(childrenByCode, code)
+                });
+            }
+
+            Debug.Log($"[EcsTagService] 已烘焙 {codes.Count} 个标签");
         }
 
-        private void BuildIdMaps(TagNode[] nodes)
+        private HashSet<int> BindTagCodes(TagNode[] nodes)
         {
-            // gas.tag 是 GAS 专属域：重建时整体清空，再按配置重新显式注册。
-            mTagIndex.Clear();
-
+            var codes = new HashSet<int>();
+            var domain = mIdAccess.Domain;
             foreach (var node in nodes)
             {
                 if (node.Code <= 0 || string.IsNullOrEmpty(node.Name))
@@ -148,36 +107,34 @@ namespace NexusFramework.GAS.Services
                     continue;
                 }
 
-                string normalizedName;
-                try
-                {
-                    normalizedName = TagKey.Normalize(node.Name);
-                }
-                catch (ArgumentException)
+                if (!TryNormalize(node.Name, out var normalizedName))
                 {
                     Debug.LogError($"[EcsTagService] 非法标签名: Code={node.Code}, Name='{node.Name}'");
                     continue;
                 }
 
-                if (!mTagIndex.TryRegister(normalizedName, node.Code, out var error, out var diagnostic))
-                {
-                    Debug.LogError($"[EcsTagService] 标签注册失败 ({error}): {diagnostic}");
-                }
+                if (mIds.TryBind(domain, normalizedName, node.Code, mIdAccess))
+                    codes.Add(node.Code);
+                else
+                    Debug.LogError($"[EcsTagService] Failed to bind tag '{normalizedName}' to Code={node.Code} in '{domain}'.");
             }
+
+            return codes;
         }
 
         /// <summary>
         ///     按点分路径推导父链：<c>Effect.Buff.SpeedUp</c> 的父是 <c>Effect.Buff</c>，
         ///     再往上是 <c>Effect</c>。缺失的中间节点会报错——它意味着配置表漏了一行。
         /// </summary>
-        private Dictionary<int, List<int>> BuildParentLinks(TagNode[] nodes)
+        private Dictionary<int, List<int>> BuildParentLinks(IEnumerable<int> codes)
         {
             var parentsByCode = new Dictionary<int, List<int>>();
 
-            foreach (var node in nodes)
+            foreach (var code in codes)
             {
-                // 用注册时的归一化名推导父链，避免配置名中的空格导致匹配失败。
-                if (!mTagIndex.TryGetKey(node.Code, out var normalizedName)) continue;
+                // 用已绑定的归一化名推导父链，避免配置名中的空格导致匹配失败。
+                var normalizedName = GetTagKey(code);
+                if (normalizedName == null) continue;
 
                 var parents = new List<int>();
                 var segments = normalizedName.Split('.');
@@ -185,19 +142,19 @@ namespace NexusFramework.GAS.Services
                 for (var i = 1; i < segments.Length; i++)
                 {
                     var parentName = string.Join(".", segments, 0, i);
-                    if (mTagIndex.TryGet(parentName, out var parentCode))
+                    if (TryGetBoundTagId(parentName, out var parentCode))
                     {
                         parents.Add(parentCode);
                     }
                     else
                     {
                         Debug.LogError(
-                            $"[EcsTagService] 标签 '{node.Name}' 的父节点 '{parentName}' 未在表中定义，" +
+                            $"[EcsTagService] 标签 '{normalizedName}' 的父节点 '{parentName}' 未在表中定义，" +
                             "层级匹配将不完整");
                     }
                 }
 
-                parentsByCode[node.Code] = parents;
+                parentsByCode[code] = parents;
             }
 
             return parentsByCode;
@@ -230,50 +187,6 @@ namespace NexusFramework.GAS.Services
             return childrenByCode;
         }
 
-        private void WriteTagMap(TagNode[] nodes, Dictionary<int, List<int>> parentsByCode,
-            Dictionary<int, List<int>> childrenByCode)
-        {
-            var em = GetEntityManager();
-            var query = em.CreateEntityQuery(ComponentType.ReadOnly<SingletonGameplayTagMap>());
-            if (query.IsEmptyIgnoreFilter)
-            {
-                Debug.LogError("[EcsTagService] SingletonGameplayTagMap 单例不存在，无法写入层级");
-                return;
-            }
-
-            var singletonEntity = query.GetSingletonEntity();
-            var oldMap = em.GetComponentData<SingletonGameplayTagMap>(singletonEntity);
-
-            if (oldMap.Map.IsCreated)
-            {
-                foreach (var v in oldMap.Map.GetValueArray(Allocator.Temp))
-                {
-                    if (v.Parents.IsCreated) v.Parents.Dispose();
-                    if (v.Children.IsCreated) v.Children.Dispose();
-                }
-
-                oldMap.Map.Dispose();
-            }
-
-            var map = new NativeHashMap<int, ComGameplayTag>(nodes.Length, Allocator.Persistent);
-            foreach (var node in nodes)
-            {
-                if (!mTagIndex.TryGetKey(node.Code, out _)) continue;
-
-                var parents = ToNativeArray(parentsByCode, node.Code);
-                var children = ToNativeArray(childrenByCode, node.Code);
-
-                map[node.Code] = new ComGameplayTag
-                {
-                    Code = node.Code,
-                    Parents = parents,
-                    Children = children
-                };
-            }
-
-            em.SetComponentData(singletonEntity, new SingletonGameplayTagMap { Map = map });
-        }
-
         private static NativeArray<int> ToNativeArray(Dictionary<int, List<int>> source, int code)
         {
             if (!source.TryGetValue(code, out var list) || list.Count == 0)
@@ -294,7 +207,7 @@ namespace NexusFramework.GAS.Services
             if (!TryNormalize(key, out var normalized))
                 return 0;
 
-            if (mTagIndex.TryGet(normalized, out var id))
+            if (TryGetBoundTagId(normalized, out var id))
                 return id;
 
             Debug.LogError($"[EcsTagService] 标签 '{normalized}' 未在配置表中定义");
@@ -303,17 +216,19 @@ namespace NexusFramework.GAS.Services
 
         public string GetTagKey(int tagId)
         {
-            if (tagId <= 0) return null;
-            return mTagIndex.TryGetKey(tagId, out var key) ? key : null;
+            return tagId > 0 && mIds != null && mIds.TryGetKey(mIdAccess.Domain, tagId, out var key) ? key : null;
         }
 
         public bool TryGetTagId(string key, out int tagId)
         {
             tagId = 0;
-            if (!TryNormalize(key, out var normalized))
-                return false;
+            return TryNormalize(key, out var normalized) && TryGetBoundTagId(normalized, out tagId);
+        }
 
-            return mTagIndex.TryGet(normalized, out tagId);
+        private bool TryGetBoundTagId(string normalized, out int tagId)
+        {
+            tagId = 0;
+            return mIds != null && mIds.TryGetId(mIdAccess.Domain, normalized, out tagId);
         }
 
         public bool MatchesOrIsAncestor(int actualTagId, int queryTagId)
@@ -347,7 +262,7 @@ namespace NexusFramework.GAS.Services
 
             buffer.Add(new BFixedTag { tag = id });
 
-            mEventCallback?.OnTagAdded(carrierId, GetTagKey(id));
+            Architecture.SendEvent(new CarrierTagAddedEvent { Carrier = carrierId, Key = GetTagKey(id) });
             return true;
         }
 
@@ -366,7 +281,7 @@ namespace NexusFramework.GAS.Services
 
                 buffer.RemoveAt(i);
 
-                mEventCallback?.OnTagRemoved(carrierId, GetTagKey(id));
+                Architecture.SendEvent(new CarrierTagRemovedEvent { Carrier = carrierId, Key = GetTagKey(id) });
                 return true;
             }
 
@@ -537,7 +452,7 @@ namespace NexusFramework.GAS.Services
         /// <summary>枚举全部已知载体，用于跨类型遍历。</summary>
         private IEnumerable<int> GetAllCarrierIds()
         {
-            return Architecture.GetCarrierManager().GetAllCarriers();
+            return Architecture.GetService<ICarrierService>().GetAllCarriers();
         }
 
         private bool MatchesQuery(int carrierId, TagQuery query)

@@ -26,11 +26,25 @@ namespace NexusFramework.Core.Tests.Performance
     // ═══════════════════════════════════════════════════════════════════
 
     [Serializable]
-    internal class FactoryItemTrait : DataTrait
+    internal class FactoryItemTrait : DataTrait, ICarrierNumericTrait
     {
         public int definitionId;
         public int count;
         public int state;
+
+        public bool TryGetValue(string key, out double value)
+        {
+            value = key == nameof(count) ? count : 0;
+            return key == nameof(count);
+        }
+
+        public bool TrySetValue(string key, double value)
+        {
+            if (key != nameof(count) || value < int.MinValue || value > int.MaxValue || value != Math.Truncate(value))
+                return false;
+            count = (int)value;
+            return true;
+        }
     }
 
     [Serializable]
@@ -78,7 +92,8 @@ namespace NexusFramework.Core.Tests.Performance
         private const int ItemsPerContainer = 100;
         private const int ItemCount = ContainerCount * ItemsPerContainer; // 1,000,000
 
-        private static CarrierManager _manager;
+        private static CoreTestArchitecture _host;
+        private static BaseCarrierService _manager;
         private static CarrierGroupIndex<int> _containerItems;
         private static CarrierGroupIndex<int> _byDefinition;
         private static int[] _containers;
@@ -101,9 +116,7 @@ namespace NexusFramework.Core.Tests.Performance
             File.WriteAllText(ResultFilePath,
                 $"# Factory scenario perf (EditMode, Mono/Editor) {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
 
-            _manager = new CarrierManager();
-            _manager.Init();
-            _manager.Initialized = true;
+            _host = CarrierTestHost.Start(out _manager);
             _containerType = _manager.RegisterType("FactoryContainer");
             _itemType = _manager.RegisterType("FactoryItem");
 
@@ -115,6 +128,10 @@ namespace NexusFramework.Core.Tests.Performance
             _containers = new int[ContainerCount];
             _items = new int[ItemCount];
 
+            // 1000 种定义和 64 种数量每 8000 个条目共同重复一次。
+            var itemDescriptions = NewItemDescriptions(8_000, 64);
+            var containerDescription = new FactoryContainerTrait { capacity = ItemsPerContainer, kind = 1 }.ToJson();
+
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
@@ -122,12 +139,11 @@ namespace NexusFramework.Core.Tests.Performance
 
             Perf.Run($"Build {ContainerCount} containers", ContainerCount, () =>
             {
-                var trait = new FactoryContainerTrait { capacity = ItemsPerContainer, kind = 1 };
                 for (var c = 0; c < ContainerCount; c++)
                 {
                     var container = _manager.CreateCarrier(_containerType);
                     _containers[c] = container;
-                    _manager.AddTrait(container, trait);
+                    _manager.AddTrait(container, typeof(FactoryContainerTrait), containerDescription);
                 }
             });
 
@@ -139,12 +155,7 @@ namespace NexusFramework.Core.Tests.Performance
                     _items[i] = item;
 
                     var defId = i % 1000;
-                    _manager.AddTrait(item, new FactoryItemTrait
-                    {
-                        definitionId = defId,
-                        count = 1 + i % 64,
-                        state = 0
-                    });
+                    _manager.AddTrait(item, typeof(FactoryItemTrait), itemDescriptions[i % itemDescriptions.Length]);
 
                     var container = _containers[i / ItemsPerContainer];
                     _containerItems.Add(container, item);
@@ -156,6 +167,9 @@ namespace NexusFramework.Core.Tests.Performance
             GC.WaitForPendingFinalizers();
             GC.Collect();
             var memAfter = GC.GetTotalMemory(true);
+            // 保持描述在两次内存采样时都存活，测量差值不含测试输入。
+            GC.KeepAlive(itemDescriptions);
+            GC.KeepAlive(containerDescription);
 
             _carrierMemoryBytes = memAfter - memBefore;
             UnityDebug.Log($"[PERF][MEM] Carrier world: {ContainerCount} containers + {ItemCount} items " +
@@ -168,7 +182,8 @@ namespace NexusFramework.Core.Tests.Performance
         {
             File.WriteAllLines(ResultFilePath, Perf.Lines);
             UnityDebug.Log($"[PERF] results written to {ResultFilePath}");
-            _manager?.Dispose();
+            _host?.Dispose();
+            _host = null;
             _manager = null;
         }
 
@@ -189,7 +204,7 @@ namespace NexusFramework.Core.Tests.Performance
             const int sampleContainers = 1_000;
             var rng = new Random(12345);
 
-            Perf.Run($"Read single container (100 items) x{sampleContainers}", sampleContainers, () =>
+            Perf.Run($"Read single container cold copies (100 items) x{sampleContainers}", sampleContainers, () =>
             {
                 for (var k = 0; k < sampleContainers; k++)
                 {
@@ -210,7 +225,7 @@ namespace NexusFramework.Core.Tests.Performance
         [Test]
         public void Read_AllContainers()
         {
-            Perf.Run($"Read all {ContainerCount} containers (100 items each)", ContainerCount, () =>
+            Perf.Run($"Read all {ContainerCount} containers as cold copies (100 items each)", ContainerCount, () =>
             {
                 long total = 0;
                 for (var c = 0; c < ContainerCount; c++)
@@ -243,8 +258,8 @@ namespace NexusFramework.Core.Tests.Performance
                             var container = _containers[c];
                             foreach (var item in _containerItems.Get(container))
                             {
-                                var trait = _manager.GetTrait<FactoryItemTrait>(item);
-                                if (trait != null && trait.count > 0) _sink++;
+                                if (_manager.TryGetValue(item, typeof(FactoryItemTrait), nameof(FactoryItemTrait.count),
+                                        out var count) && count > 0) _sink++;
                             }
                         }
                 });
@@ -261,7 +276,7 @@ namespace NexusFramework.Core.Tests.Performance
             const int targetDefinition = 42;
             const int indexIterations = 100;
 
-            Perf.Run("Full scan 1M items by definition", 1, () =>
+            Perf.Run("Full scan 1M cold copies by definition", 1, () =>
             {
                 long count = 0;
                 for (var i = 0; i < ItemCount; i++)
@@ -309,7 +324,7 @@ namespace NexusFramework.Core.Tests.Performance
             long totalBytes = 0;
             var records = new ContainerSaveRecord[ContainerCount];
 
-            Perf.Run($"Container-batch JSON ({ContainerCount} containers x 100 items)", ContainerCount, () =>
+            Perf.Run($"Container-batch cold copy assembly ({ContainerCount} containers x 100 items)", ContainerCount, () =>
             {
                 for (var c = 0; c < ContainerCount; c++)
                 {
@@ -355,7 +370,7 @@ namespace NexusFramework.Core.Tests.Performance
         {
             long bytes = 0;
 
-            Perf.Run($"Binary compact save ({ContainerCount} containers x 100 items)", ContainerCount, () =>
+            Perf.Run($"Binary compact save from cold copies ({ContainerCount} containers x 100 items)", ContainerCount, () =>
             {
                 using var stream = new MemoryStream(ItemCount * 12);
                 using var writer = new BinaryWriter(stream);
@@ -416,12 +431,12 @@ namespace NexusFramework.Core.Tests.Performance
         public void Move_Items()
         {
             const int moveCount = 10_000;
-            var manager = NewManager(out var containerType, out var itemType, out var group, out var defIndex);
+            using var host = NewManager(out var manager, out var containerType, out var itemType, out var group, out var defIndex);
             var containers = new int[1_000];
             for (var c = 0; c < containers.Length; c++)
             {
                 containers[c] = manager.CreateCarrier(containerType);
-                manager.AddTrait(containers[c], new FactoryContainerTrait { capacity = 100, kind = 1 });
+                manager.AddFixtureTrait(containers[c], new FactoryContainerTrait { capacity = 100, kind = 1 });
             }
 
             var items = new int[moveCount];
@@ -430,7 +445,7 @@ namespace NexusFramework.Core.Tests.Performance
             {
                 var item = manager.CreateCarrier(itemType);
                 items[i] = item;
-                manager.AddTrait(item, trait);
+                manager.AddFixtureTrait(item, trait);
                 group.Add(containers[i / 100], item);
                 defIndex.Add(1, item);
             }
@@ -446,8 +461,6 @@ namespace NexusFramework.Core.Tests.Performance
                     _sink += group.KeysOf(items[i]).Count;
                 }
             });
-
-            manager.Dispose();
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -457,47 +470,47 @@ namespace NexusFramework.Core.Tests.Performance
         [Test]
         public void CreateDestroy_Items()
         {
+            var itemDescriptions = NewItemDescriptions(1_000, 1);
             foreach (var ops in new[] { 1_000, 10_000 })
             {
-                var manager = NewManager(out var containerType, out var itemType, out var group, out var defIndex);
+                using var host = NewManager(out var manager, out var containerType, out var itemType, out var group, out var defIndex);
                 var container = manager.CreateCarrier(containerType);
-                manager.AddTrait(container, new FactoryContainerTrait { capacity = 100, kind = 1 });
+                manager.AddFixtureTrait(container, new FactoryContainerTrait { capacity = 100, kind = 1 });
 
                 Perf.Run($"Create+Attach+Destroy items x{ops}", ops, () =>
                 {
                     for (var i = 0; i < ops; i++)
                     {
                         var item = manager.CreateCarrier(itemType);
-                        manager.AddTrait(item, new FactoryItemTrait
-                        {
-                            definitionId = i % 1000,
-                            count = 1,
-                            state = 0
-                        });
+                        manager.AddTrait(item, typeof(FactoryItemTrait), itemDescriptions[i % itemDescriptions.Length]);
                         group.Add(container, item);
                         defIndex.Add(i % 1000, item);
                         manager.DestroyCarrier(item);
                     }
                 });
-
-                manager.Dispose();
             }
         }
 
-        private static CarrierManager NewManager(
+        private static string[] NewItemDescriptions(int variants, int countVariants)
+        {
+            var descriptions = new string[variants];
+            for (var i = 0; i < variants; i++)
+                descriptions[i] = new FactoryItemTrait { definitionId = i % 1000, count = 1 + i % countVariants }.ToJson();
+            return descriptions;
+        }
+
+        private static CoreTestArchitecture NewManager(out BaseCarrierService manager,
             out int containerType, out int itemType,
             out CarrierGroupIndex<int> group, out CarrierGroupIndex<int> defIndex)
         {
-            var manager = new CarrierManager();
-            manager.Init();
-            manager.Initialized = true;
+            var host = CarrierTestHost.Start(out manager);
             containerType = manager.RegisterType("FactoryContainer");
             itemType = manager.RegisterType("FactoryItem");
             group = new CarrierGroupIndex<int>("factory.container.items");
             defIndex = new CarrierGroupIndex<int>("factory.definition.items");
             manager.RegisterIndex(group);
             manager.RegisterIndex(defIndex);
-            return manager;
+            return host;
         }
     }
 }

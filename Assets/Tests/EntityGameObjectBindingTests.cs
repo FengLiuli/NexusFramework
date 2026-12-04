@@ -1,4 +1,5 @@
 using NexusFramework;
+using NexusFramework.DataCarrier;
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Models;
 using NexusFramework.GAS.Services;
@@ -20,7 +21,7 @@ namespace NexusFramework.GAS.Tests
         {
             _arch = new TestArchitecture();
             _arch.Initialize();
-            _arch.GetCarrierManager().RegisterType("TestUnit");
+            _arch.GetService<ICarrierService>().RegisterType("TestUnit");
             _model = _arch.GetModel<GASEntityMapModel>();
             _testGo = new GameObject("TestBindingGO");
         }
@@ -313,7 +314,7 @@ namespace NexusFramework.GAS.Tests
             // 第二个架构
             var arch2 = new TestArchitecture();
             arch2.Initialize();
-            arch2.GetCarrierManager().RegisterType("TestUnit2");
+            arch2.GetService<ICarrierService>().RegisterType("TestUnit2");
             var model2 = arch2.GetModel<GASEntityMapModel>();
             var go2 = new GameObject("Arch2GO");
             try
