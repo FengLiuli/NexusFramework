@@ -2,9 +2,9 @@
 
 ## 内容清单
 
-最后编辑版本：2.0.0
+最后编辑版本：2.1.1
 
-核对基准：工作区 `43649f9`；本页维护导航，不是发布验收记录。Core / GAS 2.1.0 的服务装配、Carrier/Tag/ID 服务切换和 GAS 适配，见 [I002](I002-core-service-composition.md)；旧入口以本页的核对基准为准。
+本页维护源码导航和 Core `2.1.1` 的 Carrier 补丁记录。其余源码索引仍按原核对基准 `43649f9`；Core / GAS `2.1.0` 的服务装配、Carrier/Tag/ID 服务切换和 GAS 适配见 [I002](I002-core-service-composition.md)。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
@@ -42,7 +42,8 @@
 
 #### Core Carrier
 
-- [CarrierManager.cs](../../Assets/NexusFramework/DataCarrier/CarrierManager.cs) · `CarrierManager`：载体创建、Trait 挂载和存档；[DataTrait.cs](../../Assets/NexusFramework/DataCarrier/DataTrait.cs) · `IIdRefTrait`：持久引用捕获与回填。
+- [CarrierManager.cs](../../Assets/NexusFramework/DataCarrier/CarrierManager.cs) · `BaseCarrierService`：载体创建、Trait 挂载和存档；[DataTrait.cs](../../Assets/NexusFramework/DataCarrier/DataTrait.cs) · `IIdRefTrait`：持久引用捕获与回填。
+- Core `2.1.1`：`DeserializeCarrier` 与 `Submit` 共用句柄延期回收。恢复只写入最初创建的载体；若 Trait 回调销毁它，则不把 Trait 或 Tag 写给其他实例，返回 `0`。最外层操作结束时先摘除本轮回收队列，再按原实例域回收，避免替代 ID 服务同步重入时重复释放；不改公开 API、JSON 格式或普通载体的回收策略。
 - [CarrierIndex.cs](../../Assets/NexusFramework/DataCarrier/CarrierIndex.cs) · `CarrierIndex<TValue>`：一对一反查；[CarrierGroupIndex.cs](../../Assets/NexusFramework/DataCarrier/CarrierGroupIndex.cs) · `CarrierGroupIndex<TKey>`：分组反查。
 
 #### Core Identity and Tags

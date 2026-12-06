@@ -1,8 +1,10 @@
 # NexusFramework
 
-最后编辑版本：2.1.0
+最后编辑版本：2.1.1
 
-**Core 和 GAS 2.1.0 包含破坏性 API 变更。** 从 2.0.0 升级前请阅读 [API 迁移说明](docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
+**Core `2.1.1` 是兼容补丁。** GAS 仍为 `2.1.0`，依赖 Core `2.1.0`。参见[安装指南](docs/guides/G001-install-and-release.md)与 [Core 变更日志](Assets/NexusFramework/CHANGELOG.md#211---2026-12-06)。
+
+从 `2.0.0` 升级仍需阅读 [`2.1.0` API 迁移说明](docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 
 面向 Unity 的模块化框架：**Core** 提供架构、消息、Carrier / Trait、Identity 与 Tag；**GAS** 在 Core 上提供 ECS 驱动的能力、效果、属性与表现管线。
 

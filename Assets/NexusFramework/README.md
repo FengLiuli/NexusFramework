@@ -1,6 +1,6 @@
 # NexusFramework Core
 
-最后编辑版本：2.1.0
+最后编辑版本：2.1.1
 
 **从 2.0.0 升级需迁移公共 API。** 参见 [2.1.0 变更日志](./CHANGELOG.md)及[迁移表](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.0/docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 
@@ -15,12 +15,12 @@
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.0"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.1"
   }
 }
 ```
 
-将 `#core-v2.1.0` 替换为目标版本 tag（命名规则：`core-v<version>`）。同一仓库的 GAS 包必须单独声明，UPM 不会根据 `?path=` 自动解析同仓库依赖。
+这是 Core 单装示例。GAS `2.1.0` 仍精确依赖 `core-v2.1.0`，宿主需显式声明两个配套标签；UPM 不会根据 `?path=` 自动解析同仓库依赖。
 
 ## 依赖与要求
 

@@ -2,18 +2,30 @@
 
 ## 内容清单
 
-最后编辑版本：2.1.0
+最后编辑版本：2.1.1
 
-适用性：Core / GAS `2.1.0`。本次含破坏性 API 变更，升级前请查阅 [I002 迁移表](../implementations/I002-core-service-composition.md#api-迁移与-core-示例)。工作区单装与仓库测试结果见 [T005](../tests/T005-project-verification.md#d015-验证记录)，不等同于从发布标签安装。
+适用性：Core 单装 `2.1.1`；GAS `2.1.0` 仍配套 Core `2.1.0`。从 `2.0.0` 升级请先查阅 [`2.1.0` 迁移表](../implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
-| Git 包安装说明 | 正在进行 | `2.1.0` 清单与安装示例已更新，Git 标签宿主尚未复验。 |
-| 发布维护说明 | 正在进行 | `2.1.0` 包文本检查通过，工作区验证见 [T005](../tests/T005-project-verification.md#d015-验证记录)。 |
+| Git 包安装说明 | 已完成 | 分列 Core 单装和 GAS 精确配套；执行结果见 [T005](../tests/T005-project-verification.md#core-211-verification)。 |
+| 发布维护说明 | 正在进行 | 包文本、工作区测试及 Git 标签安装分别记录，未验证环境见 [T005](../tests/T005-project-verification.md#release-checks)。 |
 
 ## Install
 
-包清单声明 Unity `2022.3.0f1`；如果要复用仓库回归环境，使用 `2022.3.62f2c1`。在宿主 `Packages/manifest.json` 的现有 `dependencies` 中合并下列项，不替换其他项目依赖。只用 Core 时省略第二项。
+包清单声明 Unity `2022.3.0f1`；如果要复用仓库回归环境，使用 `2022.3.62f2c1`。在宿主 `Packages/manifest.json` 的现有 `dependencies` 中合并所选组合，不替换其他项目依赖。
+
+**只装 Core `2.1.1`：**
+
+```json
+{
+  "dependencies": {
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.1"
+  }
+}
+```
+
+**安装 GAS `2.1.0`：** 其清单仍精确依赖 Core `2.1.0`，使用原配套标签。
 
 ```json
 {

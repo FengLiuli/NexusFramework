@@ -83,7 +83,7 @@ namespace NexusFramework.DataCarrier
         private IdDomainAccess instanceAccess;
         private readonly Func<int, bool> canDestroy;
         private readonly List<int> pendingReleases = new();
-        private int batchDepth;
+        private int releaseDeferralDepth;
         private bool disposed = true;
 
         public BaseCarrierService(Func<int, bool> canDestroy = null) => this.canDestroy = canDestroy;
@@ -119,22 +119,34 @@ namespace NexusFramework.DataCarrier
         public CarrierBatchResult Submit(IReadOnlyList<CarrierOperation> operations)
         {
             if (disposed) return CarrierBatchResult.Rejected;
-            lock (lockObject) batchDepth++;
+            BeginDeferredReleases();
             try
             {
                 return CarrierBatchExecutor.Execute(operations, CreateCarrier, AddTrait, ModifyValue, TagService.AddTag, DestroyCarrier);
             }
-            finally
+            finally { EndDeferredReleases(); }
+        }
+
+        private void BeginDeferredReleases()
+        {
+            lock (lockObject) releaseDeferralDepth++;
+        }
+
+        private void EndDeferredReleases()
+        {
+            lock (lockObject)
             {
-                lock (lockObject)
+                if (--releaseDeferralDepth != 0 || pendingReleases.Count == 0) return;
+                if (disposed)
                 {
-                    if (--batchDepth == 0)
-                    {
-                        if (!disposed)
-                            foreach (var carrierId in pendingReleases) ids.Release(InstanceDomain, carrierId, instanceAccess);
-                        pendingReleases.Clear();
-                    }
+                    pendingReleases.Clear();
+                    return;
                 }
+
+                // 先摘除本轮记录，避免替代 ID 服务同步重入时再次释放旧句柄。
+                var releases = pendingReleases.ToArray();
+                pendingReleases.Clear();
+                foreach (var carrierId in releases) ids.Release(InstanceDomain, carrierId, instanceAccess);
             }
         }
 
@@ -261,7 +273,7 @@ namespace NexusFramework.DataCarrier
             lock (lockObject)
             {
                 if (!clean || disposed) return true;
-                if (batchDepth != 0) pendingReleases.Add(carrierId);
+                if (releaseDeferralDepth != 0) pendingReleases.Add(carrierId);
                 else ids.Release(InstanceDomain, carrierId, instanceAccess);
                 return true;
             }
@@ -598,27 +610,46 @@ namespace NexusFramework.DataCarrier
                     return 0;
                 }
 
-                var carrierId = CreateCarrier(typeId);
-                if (carrierId <= 0)
-                    return 0;
+                // 用户回调可以销毁载体；恢复结束前不能把它的句柄分配给其他实例。
+                BeginDeferredReleases();
+                try { return RestoreCarrier(typeId, carrierData); }
+                finally { EndDeferredReleases(); }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"Failed to deserialize carrier: {ex.Message}");
+                return 0;
+            }
+        }
 
-                lock (lockObject)
+        private int RestoreCarrier(int typeId, CarrierSerializationData carrierData)
+        {
+            var carrierId = CreateCarrier(typeId);
+            if (carrierId <= 0) return 0;
+
+            Dictionary<Type, IDataTrait> traits;
+            lock (lockObject)
+            {
+                if (!carrierTraits.TryGetValue(carrierId, out traits)) return 0;
+                foreach (var traitData in carrierData.traits ?? Array.Empty<TraitSerializationData>())
                 {
-                    // 恢复特征数据。单个 Trait 失败不应拖垮整个载体。
-                    foreach (var traitData in carrierData.traits ?? Array.Empty<TraitSerializationData>())
+                    if (!IsRestoreTarget(carrierId, traits)) return 0;
+                    var traitType = ResolveTraitType(traitData);
+                    if (traitType == null || !typeof(IDataTrait).IsAssignableFrom(traitType))
                     {
-                        var traitType = ResolveTraitType(traitData);
-                        if (traitType == null || !typeof(IDataTrait).IsAssignableFrom(traitType))
-                        {
-                            Debug.LogWarning(
-                                $"[Carrier] Unknown trait type '{traitData.typeName}' " +
-                                $"when restoring {carrierId}, skipped");
-                            continue;
-                        }
+                        Debug.LogWarning(
+                            $"[Carrier] Unknown trait type '{traitData.typeName}' " +
+                            $"when restoring {carrierId}, skipped");
+                        continue;
+                    }
 
-                        var trait = CreateTraitInstance(traitType);
-                        if (trait == null) continue;
+                    var trait = CreateTraitInstance(traitType);
+                    if (trait == null) continue;
 
+                    var attached = false;
+                    try
+                    {
+                        if (!IsRestoreTarget(carrierId, traits)) return 0;
                         try
                         {
                             trait.FromJson(traitData.data);
@@ -631,7 +662,7 @@ namespace NexusFramework.DataCarrier
                             continue;
                         }
 
-                        // 读档：按 key 重建运行时 id，写回 Trait 字段。
+                        if (!IsRestoreTarget(carrierId, traits)) return 0;
                         if (trait is IIdRefTrait idRefTrait && traitData.idRefs is { Length: > 0 })
                         {
                             var refs = ResolveSerializedRefs(traitData.idRefs);
@@ -645,24 +676,30 @@ namespace NexusFramework.DataCarrier
                                     $"[Carrier] Failed to apply id refs to trait '{traitType.Name}' " +
                                     $"on {carrierId}: {ex.Message}");
                             }
+
+                            if (!IsRestoreTarget(carrierId, traits)) return 0;
                         }
 
-                        if (!AttachTrait(carrierId, carrierTraits[carrierId], traitType, trait)) DestroyTrait(trait);
+                        attached = AttachTrait(carrierId, traits, traitType, trait);
+                    }
+                    finally
+                    {
+                        if (!attached) DestroyTrait(trait);
                     }
                 }
 
-                // 锁外恢复 Tag。反序列化路径不广播 TagAdded。
-                if (carrierData.tags is { Length: > 0 })
-                    TagService?.RestoreTags(carrierId, carrierData.tags);
+                if (!IsRestoreTarget(carrierId, traits)) return 0;
+            }
 
-                return carrierId;
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError($"Failed to deserialize carrier: {ex.Message}");
-                return 0;
-            }
+            // 锁外恢复 Tag。反序列化路径不广播 TagAdded。
+            if (carrierData.tags is { Length: > 0 })
+                TagService?.RestoreTags(carrierId, carrierData.tags);
+
+            lock (lockObject) return IsRestoreTarget(carrierId, traits) ? carrierId : 0;
         }
+
+        private bool IsRestoreTarget(int carrierId, Dictionary<Type, IDataTrait> traits) =>
+            carrierTraits.TryGetValue(carrierId, out var current) && ReferenceEquals(current, traits);
 
         private TraitSerializationData SerializeTrait(IDataTrait trait)
         {
