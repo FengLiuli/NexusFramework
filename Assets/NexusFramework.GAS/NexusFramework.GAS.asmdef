@@ -3,10 +3,7 @@
     "rootNamespace": "NexusFramework.GAS",
     "references": [
         "NexusFramework",
-        "Unity.Entities",
-        "Unity.Mathematics",
-        "Unity.Collections",
-        "Unity.Burst"
+        "NexusFramework.ECS"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

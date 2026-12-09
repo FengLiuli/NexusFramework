@@ -26,4 +26,4 @@
 
 ## 载体销毁的索引快照分配
 
-[CarrierManager](../../Assets/NexusFramework/DataCarrier/CarrierManager.cs) 的销毁路径复制已注册索引列表，高频销毁时会产生额外分配。期望如需优化则降低分配，同时保持销毁与索引回调语义。实际影响随索引数与调用频率变化，参见 [11 月 19 日基准记录](https://github.com/FengLiuli/NexusFramework/blob/core-v2.0.0/docs/progress/2026-11-19-identity-review-fixes.md)；本轮没有重新测量。其他待复核的性能建议见[历史 backlog](https://github.com/FengLiuli/NexusFramework/blob/core-v2.0.0/docs/progress/2026-11-17-carrier-issues-backlog.md)，未将其逐条认定为现行缺陷。
+[BaseCarrierService](../../Assets/NexusFramework/Service/BaseCarrierService.cs) 的 `DestroyCarrier` 仍复制已注册索引列表，高频销毁时会产生额外分配。期望如需优化则降低分配，同时保持销毁与索引回调语义。实际影响随索引数与调用频率变化，参见 [11 月 19 日基准记录](https://github.com/FengLiuli/NexusFramework/blob/core-v2.0.0/docs/progress/2026-11-19-identity-review-fixes.md)；本轮没有重新测量。其他待复核的性能建议见[历史 backlog](https://github.com/FengLiuli/NexusFramework/blob/core-v2.0.0/docs/progress/2026-11-17-carrier-issues-backlog.md)，未将其逐条认定为现行缺陷。

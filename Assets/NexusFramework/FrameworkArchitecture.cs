@@ -18,6 +18,8 @@ namespace NexusFramework
         private readonly List<ICanInit> mStarted = new();
         private readonly List<IBelongToArchitecture> mBound = new();
         private bool mFrozen;
+        internal IReadOnlyList<ICanInit> Components => mComponents;
+        internal ICanInit InitializingComponent { get; private set; }
         internal ICanInit DeinitializingComponent { get; private set; }
 
         public void Register<T>(T instance) where T : ICanInit
@@ -85,7 +87,9 @@ namespace NexusFramework
             foreach (var instance in mComponents)
             {
                 if (mStarted.Exists(started => ReferenceEquals(instance, started))) continue;
-                instance.Init();
+                InitializingComponent = instance;
+                try { instance.Init(); }
+                finally { InitializingComponent = null; }
                 mStarted.Add(instance);
                 instance.Initialized = true;
             }
@@ -144,17 +148,31 @@ namespace NexusFramework
 
         public void Send<T>(T e) where T : struct
         {
-            var type = typeof(T);
-            if (mEventListeners.TryGetValue(type, out var list))
-                for (var i = list.Count - 1; i >= 0; i--)
-                    try
-                    {
-                        ((Action<T>)list[i])(e);
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.LogError($"Error handling event {type.Name}: {ex.Message}");
-                    }
+            if (mEventListeners.TryGetValue(typeof(T), out var list)) SendListeners(e, list);
+        }
+
+        internal void SendProtected<T>(T e) where T : struct
+        {
+            if (mEventListeners.TryGetValue(typeof(T), out var list)) SendListeners(e, list.ToArray());
+        }
+
+        private static void SendListeners<T>(T e, IReadOnlyList<object> listeners) where T : struct
+        {
+            for (var i = listeners.Count - 1; i >= 0; i--)
+                try
+                {
+                    ((Action<T>)listeners[i])(e);
+                }
+                catch (Exception ex)
+                {
+                    ReportCallbackError($"event {typeof(T).Name}", ex);
+                }
+        }
+
+        internal static void ReportCallbackError(string callback, Exception error)
+        {
+            try { Debug.LogError($"Error handling {callback}: {error.Message}"); }
+            catch (Exception) { /* 诊断失败不能中止余下通知。 */ }
         }
 
         public void UnRegister<T>(Action<T> onEvent) where T : struct
@@ -176,7 +194,7 @@ namespace NexusFramework
     /// <summary>
     ///     架构基类 - 参考原版QFramework设计，支持多实例
     /// </summary>
-    public abstract class Architecture : IArchitecture
+    public abstract class Architecture : IArchitecture, IArchitectureLifecycleCoordinator
     {
         #region 架构标识和状态
 
@@ -193,12 +211,18 @@ namespace NexusFramework
         private readonly TypeEventService mTypeEventService = new();
         private static readonly IReadOnlyCollection<Type> CoreRequired = Array.AsReadOnly(new[]
         {
-            typeof(ICarrierService), typeof(ITagService), typeof(IIdService)
+            typeof(ICarrierService), typeof(ITagService), typeof(IIDService)
         });
-        private readonly List<IdDomainAccess> mDomainAccess = new();
-        private string mTagIdDomain = IDService.CoreTagDomain;
+        private IdDomainReservations mIdDomainReservations;
         private bool mRegistering;
         private bool mTransitioning;
+        private bool mClosing;
+        private int mExecutionDepth;
+        private int mNotificationDepth;
+        private bool mChangingPauseState;
+        private bool mCompletingShutdown;
+        private List<(Action<Exception> Complete, Action OnSuccess)> mShutdownRequests;
+        private List<Action> mShutdownPreparations;
         private readonly HashSet<Type> mAdditionalRequired = new();
         private readonly Stack<Action> mStartupRollback = new();
         internal bool IsTransitioning => mTransitioning;
@@ -236,7 +260,7 @@ namespace NexusFramework
                 foreach (var contract in GetAdditionalRequiredContracts()) mAdditionalRequired.Add(contract);
                 mAdditionalRequired.UnionWith(CoreRequired);
                 mContainer.FreezeAndValidate(mAdditionalRequired, this);
-                BindCoreIdDomains();
+                BindIdDomains();
                 mContainer.InitAll();
                 OnInit();
                 OnInitialized();
@@ -262,32 +286,161 @@ namespace NexusFramework
 
         public void Pause()
         {
+            EnsureExecutionNotProtected();
             if (mTransitioning || State != ArchitectureState.Initialized) return;
-            mTransitioning = true;
+            mTransitioning = mChangingPauseState = true;
             try
             {
                 SendEvent(new ArchitectureBeforePauseEvent { ArchitectureId = ArchitectureId });
                 State = ArchitectureState.Paused;
                 OnPause();
             }
-            finally { mTransitioning = false; }
+            finally { FinishPauseTransition(); }
         }
 
         public void Resume()
         {
+            EnsureExecutionNotProtected();
             if (mTransitioning || State != ArchitectureState.Paused) return;
-            mTransitioning = true;
+            mTransitioning = mChangingPauseState = true;
             try
             {
                 SendEvent(new ArchitectureBeforeResumeEvent { ArchitectureId = ArchitectureId });
                 State = ArchitectureState.Initialized;
                 OnResume();
             }
-            finally { mTransitioning = false; }
+            finally { FinishPauseTransition(); }
+        }
+
+        private void FinishPauseTransition()
+        {
+            mTransitioning = mChangingPauseState = false;
+            DrainShutdownRequests();
+        }
+
+        bool IArchitectureLifecycleCoordinator.IsClosing => mClosing;
+        bool IArchitectureLifecycleCoordinator.HasProtectedExecution => IsLifecycleProtected;
+        bool IArchitectureLifecycleCoordinator.IsLifecycleTransitioning => mTransitioning;
+        private bool IsLifecycleProtected => mExecutionDepth != 0 || mNotificationDepth != 0;
+
+        IDisposable IArchitectureLifecycleCoordinator.ProtectExecution()
+        {
+            if (mClosing || State is not (ArchitectureState.Initializing or ArchitectureState.Initialized))
+                throw new InvalidOperationException("The architecture cannot enter protected execution.");
+            return new LifecycleScope(this, notification: false);
+        }
+
+        IDisposable IArchitectureLifecycleCoordinator.ProtectNotification() => ProtectNotification();
+
+        private IDisposable ProtectNotification()
+        {
+            if (State is not (ArchitectureState.Initialized or ArchitectureState.Paused or ArchitectureState.Shutting))
+                throw new InvalidOperationException("The architecture cannot enter protected notification.");
+            return new LifecycleScope(this, notification: true);
+        }
+
+        void IArchitectureLifecycleCoordinator.SendProtectedEvent<T>(T e)
+        {
+            if (mNotificationDepth != 0)
+            {
+                mTypeEventService.SendProtected(e);
+                return;
+            }
+            using (ProtectNotification()) mTypeEventService.SendProtected(e);
+        }
+
+        private void EnsureExecutionNotProtected()
+        {
+            if (mExecutionDepth != 0)
+                throw new InvalidOperationException("Cannot change lifecycle during protected execution.");
+        }
+
+        private sealed class LifecycleScope : IDisposable
+        {
+            private Architecture mOwner;
+            private readonly bool mNotification;
+
+            public LifecycleScope(Architecture owner, bool notification)
+            {
+                mOwner = owner;
+                mNotification = notification;
+                if (notification) owner.mNotificationDepth++;
+                else owner.mExecutionDepth++;
+            }
+
+            public void Dispose()
+            {
+                var owner = mOwner;
+                if (owner == null) return;
+                mOwner = null;
+                if (mNotification) owner.mNotificationDepth--;
+                else owner.mExecutionDepth--;
+                owner.DrainShutdownRequests();
+            }
+        }
+
+        bool IArchitectureLifecycleCoordinator.IsInitializing(ICanInit component) =>
+            component != null && ReferenceEquals(mContainer.InitializingComponent, component);
+        bool IArchitectureLifecycleCoordinator.IsDeinitializing(ICanInit component) =>
+            component != null && IsDeinitializing(component);
+
+        void IArchitectureLifecycleCoordinator.RegisterShutdownPreparation(Action prepare)
+        {
+            if (prepare == null) throw new ArgumentNullException(nameof(prepare));
+            if (State != ArchitectureState.Initializing || mRegistering)
+                throw new InvalidOperationException("Shutdown preparation must be registered during initialization.");
+            (mShutdownPreparations ??= new List<Action>()).Add(prepare);
+        }
+
+        public ShutdownRequest RequestShutdown(Action onSuccessfulShutdown = null)
+        {
+            if (mCompletingShutdown || State is ArchitectureState.Initializing or ArchitectureState.InitializationFailed ||
+                (mTransitioning && !(mChangingPauseState && IsLifecycleProtected))) return ShutdownRequest.Rejected;
+
+            mClosing = true;
+            if (!IsLifecycleProtected) return ShutdownRequest.Completed(CompleteShutdown(onSuccessfulShutdown));
+
+            var request = ShutdownRequest.CreateQueued(out var complete);
+            (mShutdownRequests ??= new List<(Action<Exception>, Action)>()).Add((complete, onSuccessfulShutdown));
+            return request;
+        }
+
+        private void DrainShutdownRequests()
+        {
+            if (IsLifecycleProtected || mTransitioning || mCompletingShutdown || mShutdownRequests == null) return;
+            var requests = mShutdownRequests;
+            mShutdownRequests = null;
+            var error = CompleteShutdown(() =>
+            {
+                foreach (var request in requests)
+                {
+                    Exception callbackError = null;
+                    try { request.OnSuccess?.Invoke(); }
+                    catch (Exception ex) { callbackError = ex; }
+                    request.Complete(callbackError);
+                }
+            });
+            if (error != null)
+                foreach (var request in requests) request.Complete(error);
+        }
+
+        private Exception CompleteShutdown(Action onSuccess)
+        {
+            mCompletingShutdown = true;
+            try
+            {
+                Shutdown();
+                onSuccess?.Invoke();
+                return null;
+            }
+            catch (Exception error) { return error; }
+            finally { mCompletingShutdown = false; }
         }
 
         public void Shutdown()
         {
+            if (IsLifecycleProtected)
+                throw new InvalidOperationException("Cannot shut down during protected execution or notification. Use RequestShutdown instead.");
             if (mTransitioning) return;
             if (CleanupError != null)
                 throw new InvalidOperationException("Architecture cleanup previously failed.", CleanupError);
@@ -300,11 +453,14 @@ namespace NexusFramework
             }
 
             mTransitioning = true;
+            mClosing = true;
             var errors = new List<Exception>();
             try
             {
                 SendEvent(new ArchitectureBeforeShutdownEvent { ArchitectureId = ArchitectureId });
                 State = ArchitectureState.Shutting;
+                if (mShutdownPreparations != null)
+                    foreach (var prepare in mShutdownPreparations) TryCleanup(prepare, errors);
                 TryCleanup(OnShutdown, errors);
                 TryCleanup(mContainer.DeInitAll, errors);
                 FinishCleanup(errors);
@@ -322,6 +478,7 @@ namespace NexusFramework
 
         private void FinishCleanup(List<Exception> errors)
         {
+            mShutdownPreparations = null;
             mContainer.Detach(this, errors);
             mTypeEventService.Clear();
             TryCleanup(RevokeDomainAccess, errors);
@@ -366,40 +523,27 @@ namespace NexusFramework
 
         protected void RegisterCoreDefaults()
         {
-            RegisterService<IIdService>(new IDService());
+            RegisterModel<IIDModel>(new IDModel());
+            RegisterModel<ICarrierModel>(new BaseCarrierModel());
+            RegisterModel<ITagModel>(new BaseTagModel());
+            RegisterUtility<IMMCUtility>(new MMCUtility());
+            RegisterService<IIDService>(new IDService());
             RegisterService<ICarrierService>(new BaseCarrierService());
             RegisterService<ITagService>(new BaseTagService());
         }
 
-        protected void UseTagIdDomain(string domain)
+        private void BindIdDomains()
         {
-            EnsureRegistering();
-            if (domain != IDService.CoreTagDomain && domain != IDService.GasTagDomain)
-                throw new ArgumentException("Expected a reserved tag domain.", nameof(domain));
-            mTagIdDomain = domain;
-        }
-
-        private void BindCoreIdDomains()
-        {
-            var ids = GetService<IIdService>();
-            var carrier = GetService<ICarrierService>() as IIdDomainConsumer;
-            Grant(carrier, IDService.CarrierTypeDomain);
-            Grant(carrier, IDService.CarrierInstanceDomain);
-            Grant(GetService<ITagService>() as IIdDomainConsumer, mTagIdDomain);
-
-            void Grant(IIdDomainConsumer consumer, string domain)
-            {
-                if (consumer == null) return;
-                var access = new IdDomainAccess(ids, domain);
-                mDomainAccess.Add(access);
-                consumer.BindIdDomain(ids, access);
-            }
+            var ids = GetService<IIDService>();
+            mIdDomainReservations = new IdDomainReservations(ids, mContainer.Components);
+            ids.BindDomainReservations(mIdDomainReservations);
+            mIdDomainReservations.BindConsumers();
         }
 
         private void RevokeDomainAccess()
         {
-            foreach (var access in mDomainAccess) access.Revoke();
-            mDomainAccess.Clear();
+            mIdDomainReservations?.Revoke();
+            mIdDomainReservations = null;
         }
 
         protected virtual void OnPause()

@@ -1,5 +1,7 @@
 # Tools — Luban AI 工具链
 
+最后编辑版本：2.0.0
+
 本目录存放从 [Luban](https://github.com/focus-creative-games/luban) 官方源码构建的**自包含**工具链产物，
 用于把配置表的「加表 → 校验 → 查 schema → 生成」链路交给 AI Agent / IDE 完成。
 

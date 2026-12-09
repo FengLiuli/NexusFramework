@@ -1,5 +1,5 @@
-using System;
 using System.Collections.Generic;
+using System;
 
 namespace NexusFramework.Identity
 {
@@ -279,4 +279,91 @@ namespace NexusFramework.Identity
             }
         }
     }
+
+    #region 索引选项
+
+    /// <summary>Key-Id 索引器的创建选项。</summary>
+    public readonly struct KeyIndexOptions
+    {
+        public KeyIndexOptions(bool requireNamespace = false, int maxValue = 0, bool parseNamespace = true)
+        {
+            RequireNamespace = requireNamespace;
+            MaxValue = maxValue;
+            // 用「关闭」而非「开启」位存储：default(KeyIndexOptions) 必须等价于
+            // 默认行为（解析命名空间），否则 `KeyIndex(name, options = default)`
+            // 会与 `new KeyIndexOptions()` 产生不同语义。
+            DisableNamespaceParsing = !(parseNamespace || requireNamespace);
+        }
+
+        /// <summary>是否要求键带命名空间（<c>namespace:path</c>）。</summary>
+        public bool RequireNamespace { get; }
+
+        /// <summary>
+        ///     是否关闭 <see cref="IdKey" /> 的 <c>namespace:path</c> 解析。
+        ///     关闭后只做首尾空白裁剪，冒号按普通字符处理。
+        ///     供 Tag 这类自有点分层规则、键中可能含冒号的索引器使用。
+        /// </summary>
+        public bool DisableNamespaceParsing { get; }
+
+        /// <summary><see cref="DisableNamespaceParsing" /> 的取反，便于阅读。</summary>
+        public bool ParseNamespace => !DisableNamespaceParsing;
+
+        /// <summary>id 上限；0 表示 <see cref="int.MaxValue" />。</summary>
+        public int MaxValue { get; }
+    }
+
+    #endregion
+
+    #region 错误类别
+
+    /// <summary>Key-Id 索引器的失败原因。</summary>
+    public enum KeyIndexError
+    {
+        None,
+        InvalidKey,
+        MissingNamespace,
+        NamespaceNotRegistered,
+        CapacityExceeded,
+        IdOutOfRange,
+        /// <summary>显式注册时 key 或 id 已被其它绑定占用。</summary>
+        IdConflict
+    }
+
+    #endregion
+
+    #region 诊断数据
+
+    /// <summary>Key-Id 索引器的诊断快照。</summary>
+    public readonly struct KeyIndexDiagnostics
+    {
+        public KeyIndexDiagnostics(string name, int count, int capacity, int invalidKeyCount,
+            int namespaceRejectedCount, int authorityUnavailableCount, int capacityRejectedCount)
+        {
+            Name = name;
+            Count = count;
+            Capacity = capacity;
+            InvalidKeyCount = invalidKeyCount;
+            NamespaceRejectedCount = namespaceRejectedCount;
+            AuthorityUnavailableCount = authorityUnavailableCount;
+            CapacityRejectedCount = capacityRejectedCount;
+        }
+
+        public string Name { get; }
+        public int Count { get; }
+        public int Capacity { get; }
+        public int InvalidKeyCount { get; }
+
+        /// <summary>因命名空间未注册而被拒绝的次数。</summary>
+        public int NamespaceRejectedCount { get; }
+
+        /// <summary>
+        ///     <see cref="KeyIndex" /> 要求命名空间校验、但未注入 authority 而放行的次数。
+        ///     大于 0 说明该索引的命名空间归属未被真正校验。
+        /// </summary>
+        public int AuthorityUnavailableCount { get; }
+
+        public int CapacityRejectedCount { get; }
+    }
+
+    #endregion
 }

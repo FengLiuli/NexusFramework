@@ -3,7 +3,7 @@ using NexusFramework.GAS.Models;
 
 namespace NexusFramework.GAS.Tests
 {
-    public class TestArchitecture : GASArchitecture
+    public class TestArchitecture : LegacyGasArchitecture
     {
         public TestArchitecture() : base() { ArchitectureId = 0; }
         public TestArchitecture(byte id) : base(id) => ArchitectureId = id;

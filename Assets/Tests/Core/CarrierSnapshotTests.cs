@@ -13,6 +13,7 @@ namespace NexusFramework.Core.Tests
         private const string ValueKey = "health";
         private const string TagKey = "test.tag.ready";
         private static readonly Type TraitType = typeof(HealthTrait);
+        private static readonly IMMCUtility Mmc = new MMCUtility();
 
         [Test]
         public void ExistingValue_RemainsAtPreviousVersionUntilPublish()
@@ -372,7 +373,7 @@ namespace NexusFramework.Core.Tests
             {
                 if (key != ValueKey || !mWorking.TryGetValue(id, out var entry) ||
                     !entry.CurrentValues.TryGetValue(traitType, out var current) ||
-                    !CarrierMmc.TryEvaluate(current, modifiers, out var value))
+                    !Mmc.TryEvaluate(current, modifiers, out var value))
                     return false;
 
                 entry.CurrentValues[traitType] = value;

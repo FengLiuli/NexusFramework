@@ -2,6 +2,7 @@
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Models;
 using NexusFramework.GAS.Services;
+using NexusFramework.Identity;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -43,6 +44,16 @@ namespace NexusFramework.GAS.Tests.Services
         public void TagService_IsEcsImplementation()
         {
             Assert.That(_tagService, Is.InstanceOf<EcsTagService>());
+        }
+
+        [Test]
+        public void EcsTagService_ReservesOwnDomainWithoutReservingInactiveCoreTagDomain()
+        {
+            var ids = _arch.GetService<IIDService>();
+            Assert.That(ids.TryGetId("gas.tag", "Faction.Player", out var id), Is.True);
+            Assert.That(id, Is.EqualTo(11));
+            Assert.That(ids.TryBind("gas.tag", "Faction.Other", 90), Is.False);
+            Assert.That(ids.Allocate("core.tag"), Is.Positive);
         }
 
         [Test]

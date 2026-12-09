@@ -31,8 +31,8 @@ namespace NexusFramework.GAS.Services
         /// <summary>自动扫描 Architecture 所在程序集中所有 GameplayCueBase / ModMagnitudeCalculationBase 子类并注册</summary>
         public void ScanAndRegisterAll()
         {
-            var assembly = Architecture.GetType().Assembly;
-            foreach (var type in assembly.GetTypes())
+            var assemblies = new[] { typeof(BattleRuntime).Assembly, typeof(CueService).Assembly, Architecture.GetType().Assembly };
+            foreach (var type in assemblies.Distinct().SelectMany(assembly => assembly.GetTypes()))
             {
                 if (type.IsAbstract) continue;
 

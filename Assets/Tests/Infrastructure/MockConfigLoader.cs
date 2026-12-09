@@ -112,10 +112,10 @@ namespace NexusFramework.GAS.Tests
     {
         private readonly int _duration;
         public TestDurationConfig(int duration) { _duration = duration; }
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<CDuration>(ge);
-            _entityManager.SetComponentData(ge, new CDuration { duration = _duration, timeUnit = TimeUnit.Frame, active = false });
+            entityManager.AddComponent<CDuration>(ge);
+            entityManager.SetComponentData(ge, new CDuration { duration = _duration, timeUnit = TimeUnit.Frame, active = false });
         }
     }
 
@@ -124,10 +124,10 @@ namespace NexusFramework.GAS.Tests
         private readonly int _attrSetCode, _attrCode;
         private readonly float _magnitude;
         public TestModConfig(int attrSetCode, int attrCode, float magnitude) { _attrSetCode = attrSetCode; _attrCode = attrCode; _magnitude = magnitude; }
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<MCModifiers>(ge);
-            _entityManager.SetComponentData(ge, new MCModifiers(new EffectModifier[] { new EffectModifier { AttrSetCode = _attrSetCode, AttrCode = _attrCode, Operation = GEOperation.Add, Magnitude = _magnitude } }));
+            entityManager.AddComponent<MCModifiers>(ge);
+            entityManager.SetComponentData(ge, new MCModifiers(new EffectModifier[] { new EffectModifier { AttrSetCode = _attrSetCode, AttrCode = _attrCode, Operation = GEOperation.Add, Magnitude = _magnitude } }));
         }
     }
 
@@ -135,10 +135,10 @@ namespace NexusFramework.GAS.Tests
     {
         private readonly int _stackingCode, _limitCount;
         public TestStackingConfig(int stackingCode, int limitCount) { _stackingCode = stackingCode; _limitCount = limitCount; }
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<CStacking>(ge);
-            _entityManager.SetComponentData(ge, new CStacking { StackType = EffectStackType.AggregateByTarget, StackingCode = _stackingCode, LimitCount = _limitCount, overflowEffects = new NativeArray<Entity>(0, Allocator.Persistent) });
+            entityManager.AddComponent<CStacking>(ge);
+            entityManager.SetComponentData(ge, new CStacking { StackType = EffectStackType.AggregateByTarget, StackingCode = _stackingCode, LimitCount = _limitCount, overflowEffects = new NativeArray<Entity>(0, Allocator.Persistent) });
         }
     }
 
@@ -146,10 +146,10 @@ namespace NexusFramework.GAS.Tests
     {
         private readonly int[] _all, _any, _none;
         public TestTagRequireConfig(int[] allTags, int[] anyTags, int[] noneTags) { _all = allTags ?? new int[0]; _any = anyTags ?? new int[0]; _none = noneTags ?? new int[0]; }
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<CApplicationRequiredTags>(ge);
-            _entityManager.SetComponentData(ge, new CApplicationRequiredTags { requirement = new TagRequirementData { all = new NativeArray<int>(_all, Allocator.Persistent), any = new NativeArray<int>(_any, Allocator.Persistent), none = new NativeArray<int>(_none, Allocator.Persistent) } });
+            entityManager.AddComponent<CApplicationRequiredTags>(ge);
+            entityManager.SetComponentData(ge, new CApplicationRequiredTags { requirement = new TagRequirementData { all = new NativeArray<int>(_all, Allocator.Persistent), any = new NativeArray<int>(_any, Allocator.Persistent), none = new NativeArray<int>(_none, Allocator.Persistent) } });
         }
     }
 
@@ -157,10 +157,10 @@ namespace NexusFramework.GAS.Tests
     {
         private readonly int[] _all, _any, _none;
         public TestTagImmuneConfig(int[] allTags, int[] anyTags, int[] noneTags) { _all = allTags ?? new int[0]; _any = anyTags ?? new int[0]; _none = noneTags ?? new int[0]; }
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<CEffectImmunityTags>(ge);
-            _entityManager.SetComponentData(ge, new CEffectImmunityTags { requirement = new TagRequirementData { all = new NativeArray<int>(_all, Allocator.Persistent), any = new NativeArray<int>(_any, Allocator.Persistent), none = new NativeArray<int>(_none, Allocator.Persistent) } });
+            entityManager.AddComponent<CEffectImmunityTags>(ge);
+            entityManager.SetComponentData(ge, new CEffectImmunityTags { requirement = new TagRequirementData { all = new NativeArray<int>(_all, Allocator.Persistent), any = new NativeArray<int>(_any, Allocator.Persistent), none = new NativeArray<int>(_none, Allocator.Persistent) } });
         }
     }
 
@@ -168,25 +168,25 @@ namespace NexusFramework.GAS.Tests
     {
         private readonly int[] _tags;
         public TestGrantedTagConfig(int[] tags) { _tags = tags ?? new int[0]; }
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<CEffectGrantedTags>(ge);
-            _entityManager.SetComponentData(ge, new CEffectGrantedTags { tags = new NativeArray<int>(_tags, Allocator.Persistent) });
+            entityManager.AddComponent<CEffectGrantedTags>(ge);
+            entityManager.SetComponentData(ge, new CEffectGrantedTags { tags = new NativeArray<int>(_tags, Allocator.Persistent) });
         }
     }
 
     internal class TestCueConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            var cueEntity = _entityManager.CreateEntity();
-            _entityManager.AddComponent<ECCuePlayable>(cueEntity); _entityManager.SetComponentEnabled<ECCuePlayable>(cueEntity, false);
-            _entityManager.AddComponent<ECCuePlaying>(cueEntity);  _entityManager.SetComponentEnabled<ECCuePlaying>(cueEntity, false);
-            _entityManager.AddComponent<ECKillCue>(cueEntity);    _entityManager.SetComponentEnabled<ECKillCue>(cueEntity, false);
-            _entityManager.AddComponent<MCCue>(cueEntity);
-            _entityManager.SetComponentData(cueEntity, new MCCue(new NullCueForTest(_entityManager)));
-            _entityManager.AddComponent<CCueOnActivate>(ge);
-            _entityManager.SetComponentData(ge, new CCueOnActivate { cues = new NativeArray<Entity>(new[] { cueEntity }, Allocator.Persistent) });
+            var cueEntity = entityManager.CreateEntity();
+            entityManager.AddComponent<ECCuePlayable>(cueEntity); entityManager.SetComponentEnabled<ECCuePlayable>(cueEntity, false);
+            entityManager.AddComponent<ECCuePlaying>(cueEntity);  entityManager.SetComponentEnabled<ECCuePlaying>(cueEntity, false);
+            entityManager.AddComponent<ECKillCue>(cueEntity);    entityManager.SetComponentEnabled<ECKillCue>(cueEntity, false);
+            entityManager.AddComponent<MCCue>(cueEntity);
+            entityManager.SetComponentData(cueEntity, new MCCue(new NullCueForTest(entityManager)));
+            entityManager.AddComponent<CCueOnActivate>(ge);
+            entityManager.SetComponentData(ge, new CCueOnActivate { cues = new NativeArray<Entity>(new[] { cueEntity }, Allocator.Persistent) });
         }
     }
 
@@ -197,17 +197,17 @@ namespace NexusFramework.GAS.Tests
 
         public XParam Param;
 
-        public override void LoadToGameplayAbilityEntity(Entity ability)
+        public override void LoadToGameplayAbilityEntity(EntityManager entityManager, Entity ability)
         {
             AbilityLogicBase logic;
 
             if (string.IsNullOrEmpty(AbilityLogicType))
             {
-                logic = new NullAbilityLogic(ability, _entityManager);
+                logic = new NullAbilityLogic(ability, entityManager);
             }
             else
             {
-                logic = AbilityLogicFactory.TryCreateAbilityLogic(AbilityLogicType, ability);
+                logic = AbilityLogicFactory.TryCreateAbilityLogic(AbilityLogicType, ability, entityManager);
                 if (logic == null)
                 {
                     UnityEngine.Debug.LogError(
@@ -218,8 +218,8 @@ namespace NexusFramework.GAS.Tests
                 logic.SetParam(Param);
             }
 
-            _entityManager.AddComponent<MCAbilityLogic>(ability);
-            _entityManager.SetComponentData(ability, new MCAbilityLogic(logic));
+            entityManager.AddComponent<MCAbilityLogic>(ability);
+            entityManager.SetComponentData(ability, new MCAbilityLogic(logic));
         }
     }
 

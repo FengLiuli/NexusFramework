@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NexusFramework;
 using Unity.Collections;
 using NexusFramework.DataCarrier;
@@ -17,6 +18,7 @@ namespace NexusFramework.GAS.Tests.ECS
         private EffectService _effectService;
         private EntityManager _em;
         private World _world;
+        private int _expirationTarget;
 
         [SetUp]
         public void SetUp()
@@ -33,8 +35,17 @@ namespace NexusFramework.GAS.Tests.ECS
         [TearDown]
         public void TearDown()
         {
-            _arch?.Dispose();
-            _arch = null;
+            try
+            {
+                if (_expirationTarget != 0)
+                    _arch.DestroyGASCarrier(_expirationTarget);
+            }
+            finally
+            {
+                _expirationTarget = 0;
+                _arch?.Dispose();
+                _arch = null;
+            }
         }
 
         // ═══════════════════════════════════════════
@@ -130,6 +141,204 @@ namespace NexusFramework.GAS.Tests.ECS
             Assert.That(GetAttrValue(tgtEntity, 1, 1),
                 Is.EqualTo(100f).Within(0.01f), "GE 移除后应回落至 BaseValue=100");
         }
+        [TestCase(TimeUnit.Frame)]
+        [TestCase(TimeUnit.Turn)]
+        public void NaturalExpirationRemovesEffectTagAndModifierAndPublishesChanges(TimeUnit unit)
+        {
+            const int effectCode = 101;
+            const int duration = 12;
+            const string tagKey = "State.Burning";
+            var tags = _arch.GetService<ITagService>();
+            var attributes = _arch.GetService<AttributeService>();
+            var timer = _arch.GetService<TimerService>();
+            _arch.GetModel<ConfigModel>().RegisterEffect(effectCode, new GameplayEffectComponentConfig[]
+            {
+                new ConfDuration { duration = duration, timeUnit = unit },
+                new TestModConfig(attrSetCode: 1, attrCode: 1, magnitude: 10f),
+                new TestGrantedTagConfig(new[] { tags.InternTag(tagKey) })
+            });
+            var source = _arch.CreateGASCarrier("TestUnit");
+            var target = _expirationTarget = _arch.CreateGASCarrier("TestUnit");
+            var entity = _arch.GetModel<GASEntityMapModel>().GetGASEntity(target);
+            SetupAttribute(entity, attrSetCode: 1, attrCode: 1, baseValue: 100f);
+            var removals = new List<Entity>();
+            var changes = new List<(Entity Target, int Set, int Attribute, float Before, float After)>();
+            _arch.RegisterEvent<GERemovedEvent>(evt => removals.Add(evt.Target));
+            _arch.RegisterEvent<AttributeChangedEvent>(evt =>
+                changes.Add((evt.Target, evt.AttrSetCode, evt.AttrCode, evt.OldValue, evt.NewValue)));
+
+            _effectService.ApplyEffect(effectCode, target, source);
+            TickWorld(3);
+            var effects = _em.GetBuffer<BGameplayEffect>(entity);
+            Assert.That(effects.Length, Is.EqualTo(1));
+            var effect = effects[0].GameplayEffect;
+            var activeTime = _em.GetComponentData<CDuration>(effect).activeTime;
+            Assert.That(attributes.GetCurrentValue(target, 1, 1), Is.EqualTo(110f));
+            Assert.That(tags.HasTag(target, tagKey), Is.True);
+
+            if (unit == TimeUnit.Turn)
+            {
+                TickWorld(duration + 2);
+                Assert.That(timer.CurrentTurn, Is.Zero);
+                Assert.That(_em.Exists(effect), Is.True);
+                Assert.That(removals, Is.Empty);
+                timer.SetTurn(activeTime + duration - 1);
+                TickWorld(1);
+            }
+            else
+            {
+                var framesUntilLastActive = activeTime + duration - 1 - timer.CurrentFrame;
+                Assert.That(framesUntilLastActive, Is.Positive);
+                TickWorld(framesUntilLastActive);
+            }
+
+            Assert.That(_em.GetComponentData<CDuration>(effect).active, Is.True);
+            Assert.That(attributes.GetCurrentValue(target, 1, 1), Is.EqualTo(110f));
+            Assert.That(tags.HasTag(target, tagKey), Is.True);
+            Assert.That(removals, Is.Empty);
+            Assert.That(changes, Is.EqualTo(new[] { (entity, 1, 1, 100f, 110f) }));
+
+            if (unit == TimeUnit.Turn)
+                timer.NextTurn();
+            TickWorld(1);
+            Assert.That(_em.HasComponent<WipRemoveEffect>(effect), Is.True);
+
+            TickWorld(3);
+            Assert.That(_em.Exists(effect), Is.False);
+            Assert.That(_em.GetBuffer<BGameplayEffect>(entity).Length, Is.Zero);
+            Assert.That(attributes.GetCurrentValue(target, 1, 1), Is.EqualTo(100f));
+            Assert.That(tags.HasTag(target, tagKey), Is.False);
+            Assert.That(removals, Is.EqualTo(new[] { entity }));
+            Assert.That(changes, Is.EqualTo(new[] { (entity, 1, 1, 100f, 110f), (entity, 1, 1, 110f, 100f) }));
+        }
+
+        [Test]
+        public void DestroyingSourceReclaimsActiveEffectAndPendingRequestOnSurvivingTarget()
+        {
+            const int code = 102;
+            const string tag = "State.Burning";
+            var tags = _arch.GetService<ITagService>();
+            _arch.GetModel<ConfigModel>().RegisterEffect(code, new GameplayEffectComponentConfig[]
+            {
+                new ConfDuration { duration = 50, timeUnit = TimeUnit.Frame },
+                new TestModConfig(attrSetCode: 1, attrCode: 1, magnitude: 10f),
+                new TestGrantedTagConfig(new[] { tags.InternTag(tag) })
+            });
+            var source = _arch.CreateGASCarrier("TestUnit");
+            var target = _expirationTarget = _arch.CreateGASCarrier("TestUnit");
+            var map = _arch.GetModel<GASEntityMapModel>();
+            var sourceEntity = map.GetGASEntity(source);
+            var targetEntity = map.GetGASEntity(target);
+            SetupAttribute(targetEntity, 1, 1, 100f);
+            _effectService.ApplyEffect(code, target, source);
+            TickWorld(3);
+            var active = _em.GetBuffer<BGameplayEffect>(targetEntity)[0].GameplayEffect;
+            Assert.That(_em.GetComponentData<CDuration>(active).active, Is.True);
+            Assert.That(tags.HasTag(target, tag), Is.True);
+            Assert.That(GetAttrValue(targetEntity, 1, 1), Is.EqualTo(110f));
+
+            _effectService.ApplyEffect(1, target, source);
+            using var pendingQuery = _em.CreateEntityQuery(ComponentType.ReadOnly<WipInstantiateEffect>());
+            var pending = pendingQuery.GetSingletonEntity();
+            _arch.DestroyGASCarrier(source);
+
+            Assert.That(_em.Exists(sourceEntity), Is.False);
+            Assert.That(_em.Exists(active), Is.False);
+            Assert.That(_em.Exists(pending), Is.False);
+            Assert.That(map.ContainsCarrier(source), Is.False);
+            Assert.That(_em.Exists(targetEntity), Is.True);
+            Assert.That(_em.GetBuffer<BGameplayEffect>(targetEntity).Length, Is.Zero);
+            Assert.That(tags.HasTag(target, tag), Is.False);
+            Assert.That(GetAttrValue(targetEntity, 1, 1), Is.EqualTo(100f));
+            TickWorld(3);
+            Assert.That(GetAttrValue(targetEntity, 1, 1), Is.EqualTo(100f));
+        }
+
+        [Test]
+        public void PeriodicEffectCreatesIndependentInstancesAndReclaimsItsPrototype()
+        {
+            const int code = 103;
+            _arch.GetModel<ConfigModel>().RegisterEffect(code, new GameplayEffectComponentConfig[]
+            {
+                new ConfDuration { duration = 0, timeUnit = TimeUnit.Frame },
+                new ConfPeriod
+                {
+                    Period = 2,
+                    GameplayEffectSettings = new[]
+                    {
+                        new GameplayEffectComponentConfig[]
+                        {
+                            new ConfAssetTags { tags = new[] { 11 } },
+                            new TestModConfig(attrSetCode: 1, attrCode: 1, magnitude: 10f)
+                        }
+                    }
+                }
+            });
+            var source = _arch.CreateGASCarrier("TestUnit");
+            var target = _expirationTarget = _arch.CreateGASCarrier("TestUnit");
+            var root = _arch.GetModel<GASEntityMapModel>().GetGASEntity(target);
+            SetupAttribute(root, 1, 1, 100f);
+            _effectService.ApplyEffect(code, target, source);
+
+            TickWorld(3);
+            var effect = _em.GetBuffer<BGameplayEffect>(root)[0].GameplayEffect;
+            var prototype = _em.GetComponentData<CPeriod>(effect).GameplayEffects[0];
+            TickWorld(8);
+            Assert.That(GetAttrValue(root, 1, 1), Is.GreaterThanOrEqualTo(120f));
+            Assert.That(_em.GetComponentData<CEffectAssetTags>(prototype).tags[0], Is.EqualTo(11));
+
+            _arch.DestroyGASCarrier(source);
+            Assert.That(_em.Exists(effect), Is.False);
+            Assert.That(_em.Exists(prototype), Is.False);
+            Assert.That(_em.Exists(root), Is.True);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RemovingEffectReleasesOnlyItsSynchronizedGrantedAbility(bool destroySource)
+        {
+            const int effectCode = 104;
+            const int abilityCode = 105;
+            var config = new AbilityConfig(new AbilityComponentConfig[]
+            {
+                new ConfAbilityBaseInfo { Code = abilityCode, Level = 1 },
+                new TestAbilityLogicConfig()
+            });
+            _arch.GetModel<ConfigModel>().RegisterEffect(effectCode, new GameplayEffectComponentConfig[]
+            {
+                new ConfDuration { duration = destroySource ? 50 : 5, timeUnit = TimeUnit.Frame },
+                new MCConfGrantedAbility
+                {
+                    GrantedAbilities = new[]
+                    {
+                        new GrantedAbility { AbilityConfig = config, Level = 2, RemovePolicy = GrantedAbilityRemovePolicy.SyncWithEffect },
+                        new GrantedAbility { AbilityConfig = config, Level = 1, RemovePolicy = GrantedAbilityRemovePolicy.None }
+                    }
+                }
+            });
+            var source = _arch.CreateGASCarrier("TestUnit");
+            var target = _expirationTarget = _arch.CreateGASCarrier("TestUnit");
+            var root = _arch.GetModel<GASEntityMapModel>().GetGASEntity(target);
+            _effectService.ApplyEffect(effectCode, target, source);
+            TickWorld(3);
+            var effect = _em.GetBuffer<BGameplayEffect>(root)[0].GameplayEffect;
+            var abilities = _em.GetBuffer<BAbility>(root);
+            Assert.That(abilities.Length, Is.EqualTo(2));
+            var linked = abilities[0].Ability;
+            var retained = abilities[1].Ability;
+            Assert.That(_em.GetComponentData<CGrantedByEffect>(linked).SourceEffect, Is.EqualTo(effect));
+            Assert.That(_em.GetComponentData<CAbilityBaseInfo>(linked).Level, Is.EqualTo(2));
+
+            if (destroySource) _arch.DestroyGASCarrier(source);
+            else TickWorld(8);
+
+            Assert.That(_em.Exists(effect), Is.False);
+            Assert.That(_em.Exists(linked), Is.False);
+            Assert.That(_em.Exists(retained), Is.True);
+            Assert.That(_em.HasComponent<CGrantedByEffect>(retained), Is.False);
+            Assert.That(_em.GetBuffer<BAbility>(root).Length, Is.EqualTo(1));
+        }
+
         // ── 辅助 ────────────────────────────────────
 
         private void TickWorld(int frames)

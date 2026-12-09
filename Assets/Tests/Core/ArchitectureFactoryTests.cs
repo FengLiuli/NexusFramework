@@ -239,7 +239,7 @@ namespace NexusFramework.Core.Tests
                 {
                     Assert.That(a.GetService<ICarrierService>(), Is.Null);
                     Assert.That(a.GetService<ITagService>(), Is.Null);
-                    Assert.That(a.GetService<IIdService>(), Is.Null);
+                    Assert.That(a.GetService<IIDService>(), Is.Null);
                     a.RegisterService(service);
                 }
             };
@@ -247,14 +247,14 @@ namespace NexusFramework.Core.Tests
             var error = Assert.Throws<InvalidOperationException>(architecture.Initialize);
 
             Assert.That(error.Message, Does.Contain(nameof(ICarrierService))
-                .Or.Contain(nameof(ITagService)).Or.Contain(nameof(IIdService)));
+                .Or.Contain(nameof(ITagService)).Or.Contain(nameof(IIDService)));
             Assert.That(service.InitCount, Is.Zero);
             Assert.That(architecture.State, Is.EqualTo(ArchitectureState.InitializationFailed));
         }
 
         [TestCase(typeof(ICarrierService))]
         [TestCase(typeof(ITagService))]
-        [TestCase(typeof(IIdService))]
+        [TestCase(typeof(IIDService))]
         public void EachCoreContract_IsRequiredBeforeInitialization(Type missingContract)
         {
             var component = new TestService();
@@ -267,8 +267,8 @@ namespace NexusFramework.Core.Tests
                         a.RegisterService<ICarrierService>(new BaseCarrierService());
                     if (missingContract != typeof(ITagService))
                         a.RegisterService<ITagService>(new BaseTagService());
-                    if (missingContract != typeof(IIdService))
-                        a.RegisterService<IIdService>(new IDService());
+                    if (missingContract != typeof(IIDService))
+                        a.RegisterService<IIDService>(new IDService());
                     a.RegisterService(component);
                 },
                 Start = () => Assert.Fail("Architecture OnInit must not run for invalid composition.")
@@ -277,6 +277,295 @@ namespace NexusFramework.Core.Tests
             var error = Assert.Throws<InvalidOperationException>(architecture.Initialize);
             Assert.That(error.Message, Does.Contain(missingContract.FullName));
             Assert.That(component.InitCount, Is.Zero);
+        }
+
+        [TestCase(typeof(IIDModel), typeof(IDService))]
+        [TestCase(typeof(ICarrierModel), typeof(BaseCarrierService))]
+        [TestCase(typeof(ITagModel), typeof(BaseTagService))]
+        [TestCase(typeof(IMMCUtility), typeof(BaseCarrierService))]
+        public void MissingBackingComponent_FailsBeforeInitialization(Type missingContract, Type dependent)
+        {
+            var probe = new TestService();
+            using var architecture = new TestArchitecture
+            {
+                InstallCoreDefaults = false,
+                Assemble = a =>
+                {
+                    RegisterBackingComponents(a, missingContract);
+                    a.RegisterService<IIDService>(new IDService());
+                    a.RegisterService<ICarrierService>(new BaseCarrierService());
+                    a.RegisterService<ITagService>(new BaseTagService());
+                    a.RegisterService(probe);
+                }
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(architecture.Initialize);
+
+            Assert.That(error.Message, Does.Contain(missingContract.FullName).And.Contain(dependent.FullName));
+            Assert.That(probe.InitCount, Is.Zero);
+        }
+
+        [Test]
+        public void AlternateIdService_DoesNotRequireDefaultIdModel()
+        {
+            var selected = new TestIdService();
+            using var architecture = new TestArchitecture
+            {
+                InstallCoreDefaults = false,
+                Assemble = a =>
+                {
+                    RegisterBackingComponents(a, typeof(IIDModel));
+                    a.RegisterService<IIDService>(selected);
+                    a.RegisterService<ICarrierService>(new BaseCarrierService());
+                    a.RegisterService<ITagService>(new BaseTagService());
+                }
+            };
+
+            architecture.Initialize();
+
+            Assert.That(architecture.GetService<IIDService>(), Is.SameAs(selected));
+            Assert.That(architecture.GetModel<IIDModel>(), Is.Null);
+            Assert.That(selected.Initialized, Is.True);
+            Assert.That(selected.Reservations.IsReserved("carrier.instance/app:future"), Is.True);
+            Assert.That(selected.Reservations.IsReserved("core.tag"), Is.True);
+            Assert.That(selected.Reservations.IsReserved("gas.tag"), Is.False);
+        }
+
+        [TestCase(typeof(IDService), typeof(IIDService))]
+        [TestCase(typeof(BaseCarrierService), typeof(ICarrierService))]
+        [TestCase(typeof(BaseTagService), typeof(ITagService))]
+        public void AdditionalDefaultService_CannotAttachToTheSameModel(Type additional, Type selectedContract)
+        {
+            using var architecture = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    if (additional == typeof(IDService)) a.RegisterService(new IDService());
+                    if (additional == typeof(BaseCarrierService)) a.RegisterService(new BaseCarrierService());
+                    if (additional == typeof(BaseTagService)) a.RegisterService(new BaseTagService());
+                }
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(architecture.Initialize);
+
+            Assert.That(error.Message, Does.Contain(additional.Name));
+            Assert.That(error.Message, Does.Contain(additional == typeof(IDService) ? selectedContract.Name : "overlaps"));
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.InitializationFailed));
+        }
+
+        [Test]
+        public void PreviouslyStandaloneIdService_RetainsAllocationsAfterComposition()
+        {
+            var ids = new IDService();
+            var initial = ids.Intern("app.items", "app:apple");
+            Assert.That(initial, Is.Positive);
+            using var architecture = new TestArchitecture
+            {
+                InstallCoreDefaults = false,
+                Assemble = a =>
+                {
+                    RegisterBackingComponents(a);
+                    a.RegisterService<IIDService>(ids);
+                    a.RegisterService<ICarrierService>(new BaseCarrierService());
+                    a.RegisterService<ITagService>(new BaseTagService());
+                }
+            };
+            architecture.Initialize();
+
+            Assert.That(ids.TryGetId("app.items", "app:apple", out var result), Is.True);
+            Assert.That(result, Is.EqualTo(initial));
+            Assert.That(ids.Allocate("app.items"), Is.Not.EqualTo(initial));
+            architecture.Shutdown();
+            Assert.That(ids.TryGetId("app.items", "app:apple", out _), Is.False);
+            Assert.That(ids.Allocate("app.items"), Is.Zero);
+        }
+
+        [TestCase("app.bound", false, "app.bound", false)]
+        [TestCase("app.bound/", true, "app.bound/child", false)]
+        [TestCase("app.bound/child/", true, "app.bound/", true)]
+        public void DomainDeclarationOverlap_FailsBeforeBindingOrInitialization(
+            string firstName, bool firstPrefix, string secondName, bool secondPrefix)
+        {
+            var first = new IdDomainTestOwner(new IdDomainDeclaration(firstName, isPrefix: firstPrefix));
+            var second = new IdDomainTestOwner(new IdDomainDeclaration(secondName, isPrefix: secondPrefix));
+            using var architecture = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    a.RegisterService(first);
+                    a.RegisterService<IService>(second);
+                }
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(architecture.Initialize);
+            Assert.That(error.Message, Does.Contain(firstName).And.Contain(secondName).And.Contain("overlaps"));
+            Assert.That(first.BindCount, Is.Zero);
+            Assert.That(second.BindCount, Is.Zero);
+            Assert.That(first.Initialized, Is.False);
+        }
+
+        [Test]
+        public void DomainOwnerRegisteredUnderTwoContracts_BindsOnceAndRevokesOnShutdown()
+        {
+            const string scope = "app.owners/";
+            const string child = scope + "key";
+            var owner = new IdDomainTestOwner(new IdDomainDeclaration(scope, isPrefix: true));
+            using var architecture = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    a.RegisterService(owner);
+                    a.RegisterService<IService>(owner);
+                }
+            };
+            architecture.Initialize();
+            var ids = architecture.GetService<IIDService>();
+
+            Assert.That(owner.BindCount, Is.EqualTo(1));
+            Assert.That(ids.Allocate(child), Is.Zero);
+            Assert.That(ids.Allocate(child, access: owner.Access), Is.Positive);
+            architecture.Shutdown();
+            Assert.That(owner.Access.Allows(ids, child), Is.False);
+            Assert.That(ids.Allocate(child, access: owner.Access), Is.Zero);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void FailedStartup_RevokesDeliveredDomainAccess(bool failDuringBinding)
+        {
+            const string domain = "app.owned";
+            var owner = new IdDomainTestOwner(new IdDomainDeclaration(domain));
+            IIDService ids = null;
+            var triesBeforeInit = -1;
+            using var architecture = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    ids = a.GetService<IIDService>();
+                    a.RegisterService(owner);
+                },
+                Ready = () => throw new InvalidOperationException("Stop in OnInitialized.")
+            };
+            owner.OnBind = () =>
+            {
+                triesBeforeInit = ids.Allocate(domain, access: owner.Access);
+                if (failDuringBinding) throw new InvalidOperationException("Stop during domain binding.");
+            };
+
+            Assert.Throws<InvalidOperationException>(architecture.Initialize);
+            Assert.That(triesBeforeInit, Is.Zero);
+            Assert.That(owner.BindCount, Is.EqualTo(1));
+            Assert.That(owner.Access.Allows(ids, domain), Is.False);
+            Assert.That(ids.Allocate(domain, access: owner.Access), Is.Zero);
+            Assert.That(ids.Allocate(domain), Is.Zero);
+            Assert.That(ids.IsAlive(domain, 1), Is.False);
+        }
+
+        [Test]
+        public void DefaultDomainConsumers_RejectAccessFromAnotherIdService()
+        {
+            var other = new IDService();
+            var otherTag = new IdDomainTestOwner(new IdDomainDeclaration("core.tag"));
+            var otherCarrier = new IdDomainTestOwner(new IdDomainDeclaration("carrier.instance/", isPrefix: true, shareNewIds: true));
+            IdDomainTestOwner.BindStandalone(other, otherTag, otherCarrier);
+            var probe = new IdDomainTestOwner(new IdDomainDeclaration("app.probe"));
+            var rejectedDuringBinding = false;
+            using var architecture = new TestArchitecture
+            {
+                Assemble = a =>
+                {
+                    var tag = (IIdDomainConsumer)a.GetService<ITagService>();
+                    probe.OnBind = () => rejectedDuringBinding =
+                        Assert.Throws<ArgumentException>(() => tag.BindIdDomain(other, otherTag.Access)) != null;
+                    a.RegisterService(probe);
+                }
+            };
+            architecture.Initialize();
+            Assert.That(rejectedDuringBinding, Is.True);
+            var carriers = architecture.GetService<ICarrierService>();
+            var first = carriers.CreateCarrier("app:actor");
+            Assert.Throws<ArgumentException>(() => ((IIdDomainConsumer)carriers).BindIdDomain(other, otherCarrier.Access));
+            Assert.That(first, Is.Positive);
+            Assert.That(carriers.CreateCarrier("app:actor"), Is.GreaterThan(first));
+            Assert.That(architecture.GetService<ITagService>().InternTag("app.live"), Is.Positive);
+            Assert.That(other.IsAlive("core.tag", 1), Is.False);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AppDomainWriteBeforeIdInit_IsMigratedOrClearedOnRollback(bool failEarly)
+        {
+            const string domain = "app.early";
+            var ids = new IDService();
+            var allocated = 0;
+            var first = new TestService
+            {
+                Start = () =>
+                {
+                    allocated = ids.Intern(domain, "app:key");
+                    if (failEarly) throw new InvalidOperationException("Stop before ID Init.");
+                }
+            };
+            using var architecture = new TestArchitecture
+            {
+                InstallCoreDefaults = false,
+                Assemble = a =>
+                {
+                    a.RegisterService(first);
+                    RegisterBackingComponents(a);
+                    a.RegisterService<IIDService>(ids);
+                    a.RegisterService<ICarrierService>(new BaseCarrierService());
+                    a.RegisterService<ITagService>(new BaseTagService());
+                }
+            };
+            if (failEarly)
+            {
+                Assert.Throws<InvalidOperationException>(architecture.Initialize);
+                Assert.That(ids.TryGetId(domain, "app:key", out _), Is.False);
+                Assert.That(ids.Intern(domain, "app:key"), Is.Zero);
+            }
+            else
+            {
+                architecture.Initialize();
+                Assert.That(ids.TryGetId(domain, "app:key", out var mapped), Is.True);
+                Assert.That(mapped, Is.EqualTo(allocated));
+                Assert.That(ids.Allocate(domain), Is.GreaterThan(allocated));
+            }
+            Assert.That(allocated, Is.Positive);
+        }
+
+        [TestCase("core.tag")]
+        [TestCase("carrier.instance/app:stolen")]
+        public void ExistingStandaloneDomainOverlapsReservation_RejectsWithoutChangingState(string preclaimed)
+        {
+            var ids = new IDService();
+            var allocated = ids.Intern(preclaimed, "app:claimed");
+            Assert.That(allocated, Is.Positive);
+            using var architecture = new TestArchitecture
+            {
+                InstallCoreDefaults = false,
+                Assemble = a =>
+                {
+                    RegisterBackingComponents(a);
+                    a.RegisterService<IIDService>(ids);
+                    a.RegisterService<ICarrierService>(new BaseCarrierService());
+                    a.RegisterService<ITagService>(new BaseTagService());
+                }
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(architecture.Initialize);
+            Assert.That(error.Message, Does.Contain(preclaimed));
+            Assert.That(ids.TryGetId(preclaimed, "app:claimed", out var after), Is.True);
+            Assert.That(after, Is.EqualTo(allocated));
+            Assert.That(ids.Architecture, Is.Null);
+        }
+
+        private static void RegisterBackingComponents(TestArchitecture architecture, Type omitted = null)
+        {
+            if (omitted != typeof(IIDModel)) architecture.RegisterModel<IIDModel>(new IDModel());
+            if (omitted != typeof(ICarrierModel)) architecture.RegisterModel<ICarrierModel>(new BaseCarrierModel());
+            if (omitted != typeof(ITagModel)) architecture.RegisterModel<ITagModel>(new BaseTagModel());
+            if (omitted != typeof(IMMCUtility)) architecture.RegisterUtility<IMMCUtility>(new MMCUtility());
         }
 
         [Test]
@@ -335,7 +624,7 @@ namespace NexusFramework.Core.Tests
             Assert.That(ArchitectureFactory.GetArchitecture(created.ArchitectureId), Is.SameAs(created));
             Assert.That(created.GetService<ICarrierService>(), Is.Not.Null);
             Assert.That(created.GetService<ITagService>(), Is.Not.Null);
-            Assert.That(created.GetService<IIdService>(), Is.Not.Null);
+            Assert.That(created.GetService<IIDService>(), Is.Not.Null);
         }
 
         [Test]
@@ -669,6 +958,88 @@ namespace NexusFramework.Core.Tests
             finally { ClearTerminalFactoryState(id); }
         }
 
+        [Test]
+        public void Factory_ProtectedExecutionDoesNotRemoveInstanceOrReleaseId()
+        {
+            const byte id = 1;
+            var architecture = CreateFromFactory(null, id);
+            using (((IArchitectureLifecycleCoordinator)architecture).ProtectExecution())
+            {
+                Assert.That(ArchitectureFactory.DestroyArchitecture(id), Is.False);
+                Assert.Throws<InvalidOperationException>(ArchitectureFactory.Reset);
+                Assert.That(ArchitectureFactory.GetArchitecture(id), Is.SameAs(architecture));
+                Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.True);
+            }
+            Assert.That(ArchitectureFactory.DestroyArchitecture(id), Is.True);
+            Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.False);
+        }
+
+        [Test]
+        public void ProtectedNotificationKeepsCurrentListenersAndDefersOneShutdown()
+        {
+            const byte id = 1;
+            var stopCount = 0;
+            var architecture = CreateFromFactory(a => a.Stop = () => stopCount++, id);
+            var coordinator = (IArchitectureLifecycleCoordinator)architecture;
+            var calls = new List<int>();
+            Action<ProtectedTestEvent> first = _ => calls.Add(1);
+            architecture.RegisterEvent(first);
+            architecture.RegisterEvent<ProtectedTestEvent>(_ =>
+            {
+                calls.Add(2);
+                architecture.UnregisterEvent(first);
+            });
+
+            ShutdownRequest shutdown;
+            ShutdownRequest destroy;
+            using (coordinator.ProtectNotification())
+            {
+                coordinator.SendProtectedEvent(new ProtectedTestEvent());
+                coordinator.SendProtectedEvent(new ProtectedTestEvent());
+                architecture.Pause();
+                Assert.That(architecture.State, Is.EqualTo(ArchitectureState.Paused));
+                Assert.Throws<InvalidOperationException>(architecture.Shutdown);
+                Assert.That(ArchitectureFactory.DestroyArchitecture(id), Is.False);
+                shutdown = coordinator.RequestShutdown();
+                destroy = ArchitectureFactory.RequestDestroyArchitecture(id);
+                Assert.That(shutdown.State, Is.EqualTo(ShutdownRequestState.Queued));
+                Assert.That(destroy.State, Is.EqualTo(ShutdownRequestState.Queued));
+                Assert.That(coordinator.IsClosing, Is.True);
+                Assert.That(destroy.IsCompleted, Is.False);
+                Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.True);
+            }
+
+            Assert.That(calls, Is.EqualTo(new[] { 2, 1, 2 }));
+            Assert.That(stopCount, Is.EqualTo(1));
+            Assert.That(shutdown.Success && destroy.Success, Is.True);
+            Assert.That(ArchitectureFactory.GetArchitecture(id), Is.Null);
+            Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.False);
+        }
+
+        [Test]
+        public void DeferredFactoryCleanupFailureCompletesRequestAndKeepsRegistration()
+        {
+            const byte id = 1;
+            var expected = new InvalidOperationException("Deferred cleanup failed.");
+            try
+            {
+                var architecture = CreateFromFactory(a => a.Stop = () => throw expected, id);
+                var coordinator = (IArchitectureLifecycleCoordinator)architecture;
+                var scope = coordinator.ProtectExecution();
+                var request = ArchitectureFactory.RequestDestroyArchitecture(id);
+                Assert.That(request.IsCompleted, Is.False);
+                Assert.DoesNotThrow(scope.Dispose);
+                Assert.That(request.IsCompleted, Is.True);
+                Assert.That(request.Success, Is.False);
+                Assert.That(((AggregateException)request.Error).Flatten().InnerExceptions, Has.Member(expected));
+                Assert.That(ArchitectureFactory.GetArchitecture(id), Is.SameAs(architecture));
+                Assert.That(ArchitectureFactory.IsIdOccupied(id), Is.True);
+            }
+            finally { ClearTerminalFactoryState(id); }
+        }
+
+        private struct ProtectedTestEvent { }
+
         [TestCase(false)]
         [TestCase(true)]
         public void Factory_ReentrantDestroy_KeepsInstanceAndIdUntilShutdownCompletes(bool viaFactory)
@@ -796,6 +1167,25 @@ namespace NexusFramework.Core.Tests
             protected override void OnInit() => Start?.Invoke();
             protected override void OnInitialized() => Ready?.Invoke();
             protected override void OnShutdown() => Stop?.Invoke();
+        }
+
+        private sealed class TestIdService : AbstractService, IIDService
+        {
+            internal IdDomainReservations Reservations { get; private set; }
+            public void BindDomainReservations(IdDomainReservations reservations) => Reservations = reservations;
+            public bool TryOpenDomain(string domain, IdDomainAccess access) =>
+                Reservations.TryGetWritePolicy(this, domain, access, out var policy) && policy != null;
+            public bool TryGetId(string domain, string key, out int id) => throw new NotSupportedException();
+            public bool TryGetKey(string domain, int id, out string key) => throw new NotSupportedException();
+            public bool IsAlive(string domain, int id) => throw new NotSupportedException();
+            public bool TryGetTypeId(string domain, int id, out int typeId) => throw new NotSupportedException();
+            public int Intern(string domain, string key, IdDomainAccess access = null) => throw new NotSupportedException();
+            public bool TryBind(string domain, string key, int id, IdDomainAccess access = null) => throw new NotSupportedException();
+            public int Allocate(string domain, int typeId = 0, IdDomainAccess access = null) => throw new NotSupportedException();
+            public bool Release(string domain, int id, IdDomainAccess access = null) => throw new NotSupportedException();
+            public bool Release(string domain, string key, IdDomainAccess access = null) => throw new NotSupportedException();
+            protected override void OnInit() { }
+            protected override void OnDeinit() { }
         }
 
         private interface IPrimaryTestService : IService { }

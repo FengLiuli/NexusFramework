@@ -10,10 +10,10 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoInstantDamageConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<MCModifiers>(ge);
-            _entityManager.SetComponentData(ge, new MCModifiers(new[]
+            entityManager.AddComponent<MCModifiers>(ge);
+            entityManager.SetComponentData(ge, new MCModifiers(new[]
             {
                 new EffectModifier
                 {
@@ -33,10 +33,10 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoInstantHealConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<MCModifiers>(ge);
-            _entityManager.SetComponentData(ge, new MCModifiers(new[]
+            entityManager.AddComponent<MCModifiers>(ge);
+            entityManager.SetComponentData(ge, new MCModifiers(new[]
             {
                 new EffectModifier
                 {
@@ -56,11 +56,11 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoDOTPoisonConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
             // 持续时间
-            _entityManager.AddComponent<CDuration>(ge);
-            _entityManager.SetComponentData(ge, new CDuration
+            entityManager.AddComponent<CDuration>(ge);
+            entityManager.SetComponentData(ge, new CDuration
             {
                 duration = 30,
                 timeUnit = TimeUnit.Frame,
@@ -70,9 +70,9 @@ namespace NexusFramework.GAS.Demo
             });
 
             // 基本信息
-            _entityManager.SetName(ge, "GE_DOTPoison");
-            _entityManager.AddComponent<CEffectBasicInfo>(ge);
-            _entityManager.SetComponentData(ge, new CEffectBasicInfo { name = "DOTPoison" });
+            entityManager.SetName(ge, "GE_DOTPoison");
+            entityManager.AddComponent<CEffectBasicInfo>(ge);
+            entityManager.SetComponentData(ge, new CEffectBasicInfo { name = "DOTPoison" });
         }
     }
 
@@ -82,11 +82,11 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoStrengthBuffConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
             // 持续时间
-            _entityManager.AddComponent<CDuration>(ge);
-            _entityManager.SetComponentData(ge, new CDuration
+            entityManager.AddComponent<CDuration>(ge);
+            entityManager.SetComponentData(ge, new CDuration
             {
                 duration = 60,
                 timeUnit = TimeUnit.Frame,
@@ -96,13 +96,13 @@ namespace NexusFramework.GAS.Demo
             });
 
             // 基本信息
-            _entityManager.SetName(ge, "GE_StrengthBuff");
-            _entityManager.AddComponent<CEffectBasicInfo>(ge);
-            _entityManager.SetComponentData(ge, new CEffectBasicInfo { name = "StrengthBuff" });
+            entityManager.SetName(ge, "GE_StrengthBuff");
+            entityManager.AddComponent<CEffectBasicInfo>(ge);
+            entityManager.SetComponentData(ge, new CEffectBasicInfo { name = "StrengthBuff" });
 
             // 属性修改：+20 Attack
-            _entityManager.AddComponent<MCModifiers>(ge);
-            _entityManager.SetComponentData(ge, new MCModifiers(new[]
+            entityManager.AddComponent<MCModifiers>(ge);
+            entityManager.SetComponentData(ge, new MCModifiers(new[]
             {
                 new EffectModifier
                 {
@@ -115,8 +115,8 @@ namespace NexusFramework.GAS.Demo
             }));
 
             // 堆叠配置：可按目标聚合，limit=3
-            _entityManager.AddComponent<CStacking>(ge);
-            _entityManager.SetComponentData(ge, new CStacking
+            entityManager.AddComponent<CStacking>(ge);
+            entityManager.SetComponentData(ge, new CStacking
             {
                 StackType = EffectStackType.AggregateByTarget,
                 StackingCode = 100,
@@ -138,10 +138,10 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoManaRegenConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<CDuration>(ge);
-            _entityManager.SetComponentData(ge, new CDuration
+            entityManager.AddComponent<CDuration>(ge);
+            entityManager.SetComponentData(ge, new CDuration
             {
                 duration = 20,
                 timeUnit = TimeUnit.Frame,
@@ -150,12 +150,12 @@ namespace NexusFramework.GAS.Demo
                 StopTickWhenDeactivated = false
             });
 
-            _entityManager.SetName(ge, "GE_ManaRegen");
-            _entityManager.AddComponent<CEffectBasicInfo>(ge);
-            _entityManager.SetComponentData(ge, new CEffectBasicInfo { name = "ManaRegen" });
+            entityManager.SetName(ge, "GE_ManaRegen");
+            entityManager.AddComponent<CEffectBasicInfo>(ge);
+            entityManager.SetComponentData(ge, new CEffectBasicInfo { name = "ManaRegen" });
 
-            _entityManager.AddComponent<MCModifiers>(ge);
-            _entityManager.SetComponentData(ge, new MCModifiers(new[]
+            entityManager.AddComponent<MCModifiers>(ge);
+            entityManager.SetComponentData(ge, new MCModifiers(new[]
             {
                 new EffectModifier
                 {
@@ -175,10 +175,10 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoCostMPConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<MCModifiers>(ge);
-            _entityManager.SetComponentData(ge, new MCModifiers(new[]
+            entityManager.AddComponent<MCModifiers>(ge);
+            entityManager.SetComponentData(ge, new MCModifiers(new[]
             {
                 new EffectModifier
                 {
@@ -198,10 +198,10 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoStunEffectConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<CDuration>(ge);
-            _entityManager.SetComponentData(ge, new CDuration
+            entityManager.AddComponent<CDuration>(ge);
+            entityManager.SetComponentData(ge, new CDuration
             {
                 duration = 15,
                 timeUnit = TimeUnit.Frame,
@@ -210,13 +210,13 @@ namespace NexusFramework.GAS.Demo
                 StopTickWhenDeactivated = false
             });
 
-            _entityManager.SetName(ge, "GE_Stun");
-            _entityManager.AddComponent<CEffectBasicInfo>(ge);
-            _entityManager.SetComponentData(ge, new CEffectBasicInfo { name = "Stun" });
+            entityManager.SetName(ge, "GE_Stun");
+            entityManager.AddComponent<CEffectBasicInfo>(ge);
+            entityManager.SetComponentData(ge, new CEffectBasicInfo { name = "Stun" });
 
             // 免疫标签：目标有 Debuff 类标签 (100) 则免疫
-            _entityManager.AddComponent<CEffectImmunityTags>(ge);
-            _entityManager.SetComponentData(ge, new CEffectImmunityTags
+            entityManager.AddComponent<CEffectImmunityTags>(ge);
+            entityManager.SetComponentData(ge, new CEffectImmunityTags
             {
                 requirement = new TagRequirementData
                 {
@@ -234,10 +234,10 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoFireDamageConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<MCModifiers>(ge);
-            _entityManager.SetComponentData(ge, new MCModifiers(new[]
+            entityManager.AddComponent<MCModifiers>(ge);
+            entityManager.SetComponentData(ge, new MCModifiers(new[]
             {
                 new EffectModifier
                 {
@@ -257,10 +257,10 @@ namespace NexusFramework.GAS.Demo
     // ============================================================
     public sealed class DemoPoisonTickConfig : GameplayEffectComponentConfig
     {
-        public override void LoadToGameplayEffectEntity(Entity ge)
+        public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
-            _entityManager.AddComponent<MCModifiers>(ge);
-            _entityManager.SetComponentData(ge, new MCModifiers(new[]
+            entityManager.AddComponent<MCModifiers>(ge);
+            entityManager.SetComponentData(ge, new MCModifiers(new[]
             {
                 new EffectModifier
                 {

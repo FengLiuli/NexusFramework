@@ -2,9 +2,9 @@
 
 ## 内容清单
 
-最后编辑版本：2.0.0
+最后编辑版本：未发布
 
-核对基准：工作区 `43649f9`；本页维护导航，不是发布验收记录。Core / GAS 2.1.0 的服务装配、Carrier/Tag/ID 服务切换和 GAS 适配，见 [I002](I002-core-service-composition.md)；旧入口以本页的核对基准为准。
+本页维护导航，不是发布验收记录。`43649f9` 是原核对基准；P002 影响的现行入口转到 [I003](I003-core-service-composition-fix.md#nf-组件代码索引)。Core / GAS 2.1.0 的历史实现见 [I002](I002-core-service-composition.md)。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
@@ -15,8 +15,8 @@
 ## 范围
 
 - NF.Core → 架构与消息 → Architecture、ArchitectureFactory
-- NF.Core → Carrier、Trait 与索引 → CarrierManager、DataTrait、CarrierIndex、CarrierGroupIndex
-- NF.Core → Identity 与 Tag → IdRegistry、KeyIndex、CarrierTagService
+- NF.Core → Carrier、Trait 与索引 → BaseCarrierService、DataTrait、CarrierIndex、CarrierGroupIndex
+- NF.Core → Identity 与 Tag → IDService、IdRegistry、KeyIndex、BaseTagService
 - NF.GAS → 架构与 ECS 调度 → GASArchitecture、WorldService
 - NF.GAS → Carrier、Tag 与桥接 → GASEntityMapModel、EcsTagService
 - NF.GAS → Ability 与 Timeline → AbilityService、ALTimelinePlayer
@@ -37,18 +37,18 @@
 
 #### Core Architecture
 
-- [FrameworkArchitecture.cs](../../Assets/NexusFramework/FrameworkArchitecture.cs) · `Architecture.Initialize` / `Shutdown`：生命周期、容器与内建依赖；[Framework.cs](../../Assets/NexusFramework/Framework.cs) · `IArchitecture`：组件权限和消息契约。
+- [I003 装配源码入口](I003-core-service-composition-fix.md#架构与装配) · `Architecture`：现行装配与域授权；[Framework.cs](../../Assets/NexusFramework/Framework.cs) · `IArchitecture`：组件权限和消息契约。
 - [ArchitectureFactory.cs](../../Assets/NexusFramework/ArchitectureFactory.cs) · `ArchitectureFactory.CreateArchitecture` / `DestroyArchitecture`：工厂管理的实例归属。
 
 #### Core Carrier
 
-- [CarrierManager.cs](../../Assets/NexusFramework/DataCarrier/CarrierManager.cs) · `CarrierManager`：载体创建、Trait 挂载和存档；[DataTrait.cs](../../Assets/NexusFramework/DataCarrier/DataTrait.cs) · `IIdRefTrait`：持久引用捕获与回填。
+- [I003 Carrier 源码入口](I003-core-service-composition-fix.md#carriertrait-与批次)：载体分域、Trait 挂载和存档；[IDataTrait.cs](../../Assets/NexusFramework/API/IDataTrait.cs) · `IIdRefTrait`：持久引用捕获与回填。
 - [CarrierIndex.cs](../../Assets/NexusFramework/DataCarrier/CarrierIndex.cs) · `CarrierIndex<TValue>`：一对一反查；[CarrierGroupIndex.cs](../../Assets/NexusFramework/DataCarrier/CarrierGroupIndex.cs) · `CarrierGroupIndex<TKey>`：分组反查。
 
 #### Core Identity and Tags
 
 - [IdRegistry.cs](../../Assets/NexusFramework/Identity/IdRegistry.cs) · `IdRegistry`：架构内身份域；[KeyIndex.cs](../../Assets/NexusFramework/Identity/KeyIndex.cs) · `KeyIndex`：键与运行时 ID 映射；[IdAllocator.cs](../../Assets/NexusFramework/Identity/IdAllocator.cs) · `IdAllocator`：句柄发放。
-- [CarrierTagService.cs](../../Assets/NexusFramework/DataCarrier/CarrierTagService.cs) · `CarrierTagService`：Core 的 Tag 挂载、匹配与清理。
+- [I003 ID 源码入口](I003-core-service-composition-fix.md#id)与 [Tag 源码入口](I003-core-service-composition-fix.md#tag-与-mmc)：现行域授权及托管标签。上列 `IdRegistry` 等为独立工具，不是默认架构服务。
 
 ### GAS
 

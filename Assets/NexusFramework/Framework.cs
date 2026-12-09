@@ -116,7 +116,58 @@ namespace NexusFramework
 
     #endregion
 
-    #region Rule Interfaces 
+    public interface IArchitectureLifecycleCoordinator
+    {
+        bool IsClosing { get; }
+        bool HasProtectedExecution { get; }
+        bool IsLifecycleTransitioning { get; }
+        IDisposable ProtectExecution();
+        IDisposable ProtectNotification();
+        void SendProtectedEvent<T>(T e) where T : struct;
+        ShutdownRequest RequestShutdown(Action onSuccessfulShutdown = null);
+        bool IsInitializing(ICanInit component);
+        bool IsDeinitializing(ICanInit component);
+        // 仅在初始化期间登记；启动回滚不运行正常关闭的准备动作。
+        void RegisterShutdownPreparation(Action prepare);
+    }
+
+    public enum ShutdownRequestState
+    {
+        Rejected,
+        Queued,
+        Completed
+    }
+
+    public sealed class ShutdownRequest
+    {
+        private bool mCompleted;
+
+        private ShutdownRequest(ShutdownRequestState state, Exception error = null) => (State, Error) = (state, error);
+
+        public ShutdownRequestState State { get; }
+        public bool IsCompleted => State != ShutdownRequestState.Queued || mCompleted;
+        public bool Success => IsCompleted && State != ShutdownRequestState.Rejected && Error == null;
+        public Exception Error { get; private set; }
+
+        public static ShutdownRequest Rejected { get; } = new(ShutdownRequestState.Rejected);
+        public static ShutdownRequest Completed(Exception error = null) => new(ShutdownRequestState.Completed, error);
+
+        public static ShutdownRequest CreateQueued(out Action<Exception> complete)
+        {
+            var request = new ShutdownRequest(ShutdownRequestState.Queued);
+            complete = request.Complete;
+            return request;
+        }
+
+        private void Complete(Exception error)
+        {
+            if (mCompleted) throw new InvalidOperationException("The shutdown request is already completed.");
+            Error = error;
+            mCompleted = true;
+        }
+    }
+
+    #region Rule Interfaces
 
     /// <summary>
     ///     标识属于某个架构
@@ -174,23 +225,25 @@ namespace NexusFramework
     public interface ICanRegisterEvent : IBelongToArchitecture
     {
     }
-
+    
     /// <summary>
-    ///     可以初始化
+    ///     需要前置组件
     /// </summary>
     public interface IComponentDependencies
     {
         IReadOnlyCollection<Type> RequiredContracts { get; }
     }
-
+    
+    /// <summary>
+    ///     可以初始化
+    /// </summary>
     public interface ICanInit
     {
         bool Initialized { get; set; }
         void Init();
         void Deinit();
     }
-
-
+    
     /// <summary>
     ///     可以获取载体 - 数据查询接口
     /// </summary>
@@ -410,21 +463,11 @@ namespace NexusFramework
             return self.Architecture.GetService<ICarrierService>().CreateCarrier(typeId);
         }
 
-        public static int CreateCarrier(this ICanCreateCarrier self, string typeName)
-        {
-            var manager = self.Architecture.GetService<ICarrierService>();
-            if (!manager.IsTypeRegistered(typeName)) manager.RegisterType(typeName);
-            var typeId = manager.GetTypeId(typeName);
-            return manager.CreateCarrier(typeId);
-        }
+        public static int CreateCarrier(this ICanCreateCarrier self, string typeName) =>
+            self.Architecture.GetService<ICarrierService>().CreateCarrier(typeName);
 
-        public static int CreateCarrier(this IArchitecture self, string typeName)
-        {
-            var manager = self.GetService<ICarrierService>();
-            if (!manager.IsTypeRegistered(typeName)) manager.RegisterType(typeName);
-            var typeId = manager.GetTypeId(typeName);
-            return manager.CreateCarrier(typeId);
-        }
+        public static int CreateCarrier(this IArchitecture self, string typeName) =>
+            self.GetService<ICarrierService>().CreateCarrier(typeName);
 
         public static bool DestroyCarrier(this ICanCreateCarrier self, int carrierId)
         {

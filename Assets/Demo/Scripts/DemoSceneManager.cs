@@ -1,14 +1,11 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
-using Unity.Collections;
-using Unity.Entities;
 using NexusFramework;
 using NexusFramework.DataCarrier;
-using NexusFramework.GAS;
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Events;
-using NexusFramework.GAS.Models;
-using NexusFramework.GAS.Services;
 
 namespace NexusFramework.GAS.Demo
 {
@@ -26,15 +23,13 @@ namespace NexusFramework.GAS.Demo
         public float playerAttack = 30f;
         public float enemyMaxHp = 500f;
 
-        private DemoGameArchitecture _arch;
+        private enum StartupState { CreateUnits, AwaitingCreation, AwaitingSetup, Ready, Failed }
+
+        private GASArchitecture _arch;
+        private StartupState _startupState;
+        private int _pendingStartupRequests;
         private int _playerCarrier;
         private int _enemyCarrier;
-        private Entity _playerEntity;
-        private Entity _enemyEntity;
-        private EntityManager _em;
-        private AbilityService _abilityService;
-        private AttributeService _attributeService;
-        private GASEntityMapModel _entityMap;
 
         private GameObject _playerGo;
         private GameObject _enemyGo;
@@ -43,7 +38,6 @@ namespace NexusFramework.GAS.Demo
 
         private Text _logText;
         private string _logLines = "";
-        private bool _initialized;
         private int _frameCount;
 
         void Awake()
@@ -54,25 +48,54 @@ namespace NexusFramework.GAS.Demo
 
         void Start()
         {
-            InitializeGAS();
-            CreateUnits();
-            SetupUI();
+            _arch = new DemoGameArchitecture();
+            _arch.Initialize();
+            var carriers = _arch.GetService<ICarrierService>();
+            if (carriers.RegisterType("Hero") == 0 || carriers.RegisterType("Enemy") == 0)
+            {
+                FailStartup("Could not register Demo carrier types.");
+                return;
+            }
             RegisterEvents();
-            _initialized = true;
-            AddLog("Demo ready! Q=Fireball W=Heal E=Poison R=Buff");
-        }
-
-        void LateUpdate()
-        {
-            DemoDeferredQueue.Drain();
+            AddLog("GAS Architecture initialized.");
         }
 
         void Update()
         {
-            if (!_initialized) return;
-            _frameCount++;
-            if (_frameCount % 10 == 0) RefreshUI();
-            HandleInput();
+            var architecture = _arch;
+            if (architecture == null || !architecture.TryBeginFrame()) return;
+
+            try
+            {
+                // 开帧会发布上一帧的回执；只在回执全部成功后推进启动阶段。
+                switch (_startupState)
+                {
+                    case StartupState.CreateUnits:
+                        RequestUnits();
+                        break;
+                    case StartupState.AwaitingCreation when _pendingStartupRequests == 0:
+                        SetupUnits();
+                        break;
+                    case StartupState.AwaitingSetup when _pendingStartupRequests == 0:
+                        RefreshUI();
+                        _startupState = StartupState.Ready;
+                        AddLog("Demo ready! Q=Fireball W=Heal E=Poison R=Buff");
+                        break;
+                    case StartupState.Ready:
+                        if (++_frameCount % 10 == 0) RefreshUI();
+                        HandleInput();
+                        break;
+                }
+            }
+            catch (Exception error) when (_startupState != StartupState.Ready)
+            {
+                FailStartup($"Demo initialization failed: {error.Message}");
+                throw;
+            }
+            finally
+            {
+                architecture.EndFrame(Time.deltaTime);
+            }
         }
 
         void OnDestroy()
@@ -80,52 +103,88 @@ namespace NexusFramework.GAS.Demo
             if (_arch != null)
             {
                 AddLog("Shutting down...");
-                _arch.Dispose();
+                var architecture = _arch;
                 _arch = null;
+                architecture.Dispose();
             }
-        }
-
-        // ── Init ──
-
-        private void InitializeGAS()
-        {
-            _arch = new DemoGameArchitecture();
-            _arch.Initialize();
-            var carriers = _arch.GetService<ICarrierService>();
-            carriers.RegisterType("Hero");
-            carriers.RegisterType("Enemy");
-            _em = _arch.GetService<WorldService>().EntityManager;
-            _abilityService = _arch.GetService<AbilityService>();
-            _attributeService = _arch.GetService<AttributeService>();
-            _entityMap = _arch.GetModel<GASEntityMapModel>();
-            AddLog("GAS Architecture initialized.");
         }
 
         // ── Units ──
 
-        private void CreateUnits()
+        private void RequestUnits()
         {
+            _startupState = StartupState.AwaitingCreation;
             _playerGo = CreateUnitGo(playerName, new Vector3(-5f, 0.5f, 0f), Color.blue);
-            _playerCarrier = _arch.CreateGASCarrier("Hero", _playerGo);
-            _playerEntity = _entityMap.GetGASEntity(_playerCarrier);
-            InitAttributes(_playerEntity, playerMaxHp, playerMaxMp, playerAttack);
-            _abilityService.GrantAbility(_playerCarrier, 1001, _arch);
-            _abilityService.GrantAbility(_playerCarrier, 1002, _arch);
-            _abilityService.GrantAbility(_playerCarrier, 1003, _arch);
-            _abilityService.GrantAbility(_playerCarrier, 1004, _arch);
+            _enemyGo = CreateUnitGo(enemyName, new Vector3(5f, 0.5f, 0f), Color.red);
+            TrackStartupRequest(_arch.RequestCreateGASCarrier("Hero", go: _playerGo), "Player creation", id => _playerCarrier = id);
+            TrackStartupRequest(_arch.RequestCreateGASCarrier("Enemy", go: _enemyGo), "Enemy creation", id => _enemyCarrier = id);
+        }
+
+        private void SetupUnits()
+        {
+            _startupState = StartupState.AwaitingSetup;
             _playerUI = _playerGo.AddComponent<DemoUnitUI>();
             _playerUI.unitDisplayName = playerName;
             _playerUI.Initialize(_playerCarrier, this, playerMaxHp, playerMaxMp);
             AddLog($"Player: {_playerCarrier}");
 
-            _enemyGo = CreateUnitGo(enemyName, new Vector3(5f, 0.5f, 0f), Color.red);
-            _enemyCarrier = _arch.CreateGASCarrier("Enemy", _enemyGo);
-            _enemyEntity = _entityMap.GetGASEntity(_enemyCarrier);
-            InitAttributes(_enemyEntity, enemyMaxHp, 0f, 0f);
             _enemyUI = _enemyGo.AddComponent<DemoUnitUI>();
             _enemyUI.unitDisplayName = enemyName;
             _enemyUI.Initialize(_enemyCarrier, this, enemyMaxHp, 0f);
             AddLog($"Enemy: {_enemyCarrier}");
+
+            RequestAttributes(_playerCarrier, playerMaxHp, playerMaxMp, playerAttack);
+            RequestAttributes(_enemyCarrier, enemyMaxHp, 0f, 0f);
+            for (int code = 1001; code <= 1004; code++)
+                TrackStartupRequest(_arch.RequestGrantAbility(_playerCarrier, code), $"Grant skill {code}");
+        }
+
+        private void TrackStartupRequest(CarrierBatchResult request, string description, Action<int> onSuccess = null)
+        {
+            if (request.State == CarrierBatchState.Executed)
+                Complete(request.Results);
+            else if (request.Receipt is { } receipt)
+            {
+                _pendingStartupRequests++;
+                if (!receipt.TryRegisterCompletion(OnReceipt)) OnReceipt(receipt);
+            }
+            else
+                FailStartup($"{description} was rejected.");
+
+            void OnReceipt(CarrierBatchReceipt completed)
+            {
+                _pendingStartupRequests--;
+                if (_arch != null) Complete(completed.Results);
+            }
+
+            void Complete(IReadOnlyList<CarrierOperationResult> results)
+            {
+                if (results.Count == 0)
+                {
+                    FailStartup($"{description} returned no operation results.");
+                    return;
+                }
+
+                // 创建批次包含创建载体和启用 GAS；只有每项都成功才使用新 ID。
+                foreach (var result in results)
+                {
+                    if (result.Success) continue;
+                    FailStartup($"{description} failed: {result.Status}.");
+                    return;
+                }
+
+                if (onSuccess == null) return;
+                if (results[0].CarrierId > 0)
+                    onSuccess(results[0].CarrierId);
+                else
+                    FailStartup($"{description} returned no carrier ID.");
+            }
+        }
+
+        private void FailStartup(string message)
+        {
+            _startupState = StartupState.Failed;
+            AddLog(message);
         }
 
         private GameObject CreateUnitGo(string name, Vector3 pos, Color color)
@@ -142,33 +201,29 @@ namespace NexusFramework.GAS.Demo
             return go;
         }
 
-        private void InitAttributes(Entity e, float hp, float mp, float attack)
+        private void RequestAttributes(int carrierId, float hp, float mp, float attack)
         {
-            if (!_em.HasBuffer<BEAttrSet>(e)) return;
-            var buf = _em.GetBuffer<BEAttrSet>(e);
-            int n = (hp > 0 ? 1 : 0) + (mp > 0 ? 1 : 0) + (attack > 0 ? 1 : 0);
-            if (n == 0) return;
-            var attrs = new NativeArray<CAttributeData>(n, Allocator.Persistent);
-            int i = 0;
-            if (hp > 0) attrs[i++] = new CAttributeData { Code = 1, BaseValue = hp, CurrentValue = hp, IsClampMin = true, MinValue = 0f, IsClampMax = true, MaxValue = 9999f };
-            if (mp > 0) attrs[i++] = new CAttributeData { Code = 2, BaseValue = mp, CurrentValue = mp, IsClampMin = true, MinValue = 0f, IsClampMax = true, MaxValue = 9999f };
-            if (attack > 0) attrs[i] = new CAttributeData { Code = 3, BaseValue = attack, CurrentValue = attack };
-            buf.Add(new BEAttrSet { Code = 1, Attributes = attrs });
+            var attributes = new List<BattleAttributeDefinition>(3);
+            if (hp > 0) attributes.Add(new BattleAttributeDefinition(1, hp, 0f, 9999f));
+            if (mp > 0) attributes.Add(new BattleAttributeDefinition(2, mp, 0f, 9999f));
+            if (attack > 0) attributes.Add(new BattleAttributeDefinition(3, attack));
+            if (attributes.Count > 0)
+                TrackStartupRequest(_arch.RequestAttributeSet(carrierId, 1, attributes), $"Attribute setup for carrier {carrierId}");
         }
 
         // ── UI ──
 
-        private void SetupUI() { if (_logText == null) _logText = logText; RefreshUI(); }
-
         private void RefreshUI()
         {
-            if (_playerCarrier > 0 && _playerUI != null)
+            if (_playerUI != null)
             {
-                _playerUI.UpdateHp(_attributeService.GetCurrentValue(_playerCarrier, 1, 1), playerMaxHp);
-                _playerUI.UpdateMp(_attributeService.GetCurrentValue(_playerCarrier, 1, 2), playerMaxMp);
+                if (_arch.TryGetAttribute(_playerCarrier, 1, 1, out float hp))
+                    _playerUI.UpdateHp(hp, playerMaxHp);
+                if (_arch.TryGetAttribute(_playerCarrier, 1, 2, out float mp))
+                    _playerUI.UpdateMp(mp, playerMaxMp);
             }
-            if (_enemyCarrier > 0 && _enemyUI != null)
-                _enemyUI.UpdateHp(_attributeService.GetCurrentValue(_enemyCarrier, 1, 1), enemyMaxHp);
+            if (_enemyUI != null && _arch.TryGetAttribute(_enemyCarrier, 1, 1, out float enemyHp))
+                _enemyUI.UpdateHp(enemyHp, enemyMaxHp);
         }
 
         // ── Events ──
@@ -201,24 +256,31 @@ namespace NexusFramework.GAS.Demo
 
         void TryActivate(int code)
         {
-            if (_playerCarrier <= 0) return;
-            if (_abilityService.IsActive(_playerCarrier, code))
+            if (_startupState != StartupState.Ready || _arch == null) return;
+            var request = _arch.RequestActivateAbility(_playerCarrier, code);
+            if (request.State == CarrierBatchState.Rejected)
+                AddLog($"Skill #{code} request was rejected.");
+            else if (request.Receipt is { } receipt)
             {
-                AddLog("On cooldown!");
-                return;
+                AddLog($"Skill #{code} requested.");
+                if (!receipt.TryRegisterCompletion(OnReceipt)) OnReceipt(receipt);
             }
-            bool ok = _abilityService.TryActivate(_playerCarrier, code);
-            AddLog(ok ? $">>> Skill#{code}" : $"XXX Fail");
+
+            void OnReceipt(CarrierBatchReceipt completed)
+            {
+                if (_arch != null && completed.Results.Count == 1 && !completed.Results[0].Success)
+                    AddLog($"Skill #{code} request failed: {completed.Results[0].Status}.");
+            }
         }
 
         void PrintDebug()
         {
-            float hp = _attributeService.GetCurrentValue(_playerCarrier, 1, 1);
-            float mp = _attributeService.GetCurrentValue(_playerCarrier, 1, 2);
-            float atk = _attributeService.GetCurrentValue(_playerCarrier, 1, 3);
-            AddLog($"Hero: HP={hp:F0}/{playerMaxHp} MP={mp}/{playerMaxMp} ATK={atk:F0}");
-            float eHp = _attributeService.GetCurrentValue(_enemyCarrier, 1, 1);
-            AddLog($"Goblin: HP={eHp:F0}/{enemyMaxHp}");
+            if (_startupState != StartupState.Ready || _arch == null) return;
+            AddLog($"{playerName}: HP={ReadAttribute(_playerCarrier, 1)}/{playerMaxHp} MP={ReadAttribute(_playerCarrier, 2)}/{playerMaxMp} ATK={ReadAttribute(_playerCarrier, 3)}");
+            AddLog($"{enemyName}: HP={ReadAttribute(_enemyCarrier, 1)}/{enemyMaxHp}");
+
+            string ReadAttribute(int carrier, int code) =>
+                _arch.TryGetAttribute(carrier, 1, code, out float value) ? $"{value:F0}" : "N/A";
         }
 
         // ── Log ──

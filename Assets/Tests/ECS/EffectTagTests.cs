@@ -136,6 +136,33 @@ namespace NexusFramework.GAS.Tests.ECS
                 "GE 激活后应授予临时标签 10 到目标");
         }
 
+        [Test]
+        public void DispelUsesLegacyTagHierarchyWithoutBattleContext()
+        {
+            const int buff = 13, dispel = 14;
+            var config = _arch.GetModel<ConfigModel>();
+            config.RegisterEffect(buff, new GameplayEffectComponentConfig[]
+            {
+                new ConfDuration { duration = 100, timeUnit = TimeUnit.Frame },
+                new ConfAssetTags { tags = new[] { 10 } }
+            });
+            config.RegisterEffect(dispel, new GameplayEffectComponentConfig[]
+            {
+                new ConfRemoveEffectWithTags { tags = new[] { 0 } }
+            });
+            var target = _arch.CreateGASCarrier("TestUnit");
+            var entity = _arch.GetModel<GASEntityMapModel>().GetGASEntity(target);
+            _effectService.ApplyEffect(buff, target, target);
+            TickWorld(3);
+            Assert.That(_em.GetBuffer<BGameplayEffect>(entity).Length, Is.EqualTo(1));
+            var effect = _em.GetBuffer<BGameplayEffect>(entity)[0].GameplayEffect;
+
+            _effectService.ApplyEffect(dispel, target, target);
+            TickWorld(3);
+            Assert.That(_em.Exists(effect), Is.False);
+            Assert.That(_em.GetBuffer<BGameplayEffect>(entity).Length, Is.Zero);
+        }
+
         // ── 辅助 ────────────────────────────────────
 
         private void TickWorld(int frames)

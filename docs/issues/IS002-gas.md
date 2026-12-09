@@ -2,16 +2,18 @@
 
 ## 内容清单
 
-最后编辑版本：2.1.0
+最后编辑版本：未发布
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
 | [计时器初始化依赖 World 就绪](#计时器初始化依赖-world-就绪) | 未开始 | 静态核对 `TimerService` 和 `WorldService`；R012 暂不修复，未运行逆序启动测试。 |
 | [销毁 ASC 不级联](#销毁-asc-不级联) | 未开始 | `43649f9`，源码确认清理范围，整角色销毁未复测。 |
 | [Demo 与属性绑定订阅类型不一致](#事件订阅与转发不一致) | 未开始 | `43649f9`，静态对照订阅和转发类型。 |
-| [Demo 技能参数与输出不一致](#demo-技能参数与输出不一致) | 未开始 | 2.1.0 工作区：Play Mode 观察；未定位数值差异根因。 |
+| [Demo 技能参数与输出不一致](#demo-技能参数与输出不一致) | 未开始 | 2.1.0 已观察；P002 未发布工作区再次复现，根因未定位。 |
 | [默认配置和编辑辅助占位](#默认配置与编辑辅助) | 未开始 | `43649f9`，已核对对应返回值或 TODO。 |
 | [效果附加条件与免疫 Cue](#附加施加条件与免疫-cue) | 未开始 | `43649f9`，已核对系统注册；是否交付增强能力未排期。 |
+| [工作区快照的按 Tag 驱散失效](#snapshot-dispel) | 已完成 | 未发布工作区：[I006 修复](../implementations/I006-gas-effect-dispel-tags.md) · [T009 复测](../tests/T009-gas-effect-dispel-tags.md)。 |
+| [工作区效果施加、免疫与持续条件仍用旧 Tag 查询](#snapshot-effect-tag-conditions) | 未开始 | 源码已定位；不随驱散修复关闭。 |
 
 ## 范围
 
@@ -34,7 +36,7 @@
 
 ## Demo 技能参数与输出不一致
 
-[EmberheartDemo](../../Assets/Demo/Scenes/EmberheartDemo.unity) 在本轮 Play Mode 中成功创建角色、发出技能 `1001` 请求并进入火球逻辑。授予四个演示技能时，[MCConfAbilityLogic](../../Assets/NexusFramework.GAS/ECS/Ability/Component/Static/MCAbilityLogic.cs#L39) 报参数为空；随后 `F1` 读到主角 HP 450、MP 200，敌人 HP 500，与[火球日志](../../Assets/Demo/Architecture/DemoAbilities.cs#L64)描述的伤害和法力消耗不一致。两种现象是否同因尚未定位，不以日志文字代替实际战斗数值。执行记录见 [T005 的 D015 验证记录](../tests/T005-project-verification.md#d015-验证记录)。
+[EmberheartDemo](../../Assets/Demo/Scenes/EmberheartDemo.unity) 在本轮 Play Mode 中成功创建角色、发出技能 `1001` 请求并进入火球逻辑。授予四个演示技能时，[MCConfAbilityLogic](../../Assets/NexusFramework.GAS/ECS/Ability/Component/Static/MCAbilityLogic.cs#L39) 报参数为空；随后 `F1` 读到主角 HP 450、MP 200，敌人 HP 500，与[火球日志](../../Assets/Demo/Architecture/DemoAbilities.cs#L64)描述的伤害和法力消耗不一致。两种现象是否同因尚未定位，不以日志文字代替实际战斗数值。2.1.0 的执行记录见 [T005](../tests/T005-project-verification.md#d015-验证记录)；P002 未发布工作区复现相同现象，施法前后对照见 [T006](../tests/T006-core-service-composition-fix.md#m4-verification)。
 
 ## 默认配置与编辑辅助
 
@@ -42,4 +44,18 @@
 
 ## 附加施加条件与免疫 Cue
 
-[WorldService](../../Assets/NexusFramework.GAS/Services/WorldService.cs#L92) 注册了所需标签与免疫检查，没有注册仍为占位的附加应用条件系统。免疫可以阻挡效果，但[免疫 Cue 分支](../../Assets/NexusFramework.GAS/ECS/System/GameplayEffect/Operation/CheckApply/SCheckImmunityTags.cs#L42) 仍是 TODO。业务不要依赖这两条未落地能力。
+[WorldService](../../Assets/NexusFramework.GAS/Services/WorldService.cs#L92) 注册了所需标签与免疫检查，没有注册仍为占位的附加应用条件系统。免疫可以阻挡效果，但[免疫 Cue 分支](https://github.com/FengLiuli/NexusFramework/blob/gas-v2.1.0/Assets/NexusFramework.GAS/ECS/System/GameplayEffect/Operation/CheckApply/SCheckImmunityTags.cs#L42)仍是 TODO。本段描述发布版；工作区的 Tag 条件另见下节。
+
+<a id="snapshot-dispel"></a>
+
+## 工作区快照的按 Tag 驱散失效
+
+适用 **未发布工作区的生产快照宿主**。在 [G007 堆叠配方](../guides/G007-gas-recipes.md#effect-recipes)的效果 `22` 添加两次、确认角色的 `example.state.marked` 存在。注册效果 `23`，仅包含 `new ConfRemoveEffectWithTags { all = new[] { 42 } }`，再对同一目标施加并推进逻辑步、发布快照。预期效果 `22` 提前移除，目标无其他来源时状态 Tag 消失；实际推进三步后仍存在。见 [T008](../tests/T008-developer-guides.md)。
+
+修复前，[驱散系统](../../Assets/NexusFramework.ECS/Battle/Execution/System/GameplayEffect/Operation/Apply/SRemoveEffectWithTags.cs) 经旧的 `SingletonGameplayTagMap` 比较效果 Tag，而生产装配把实际映射放在 `BattleTags`。现在驱散使用当前 World 的映射，并在瞬时效果结算前执行。多效果驱散按实例移除缓冲项，不误删相邻效果。见 [I006](../implementations/I006-gas-effect-dispel-tags.md) 与 [T009](../tests/T009-gas-effect-dispel-tags.md)。框架仍没有公开的按效果实例撤销请求。
+
+<a id="snapshot-effect-tag-conditions"></a>
+
+## 工作区效果施加、免疫与持续条件仍用旧 Tag 查询
+
+`ConfApplicationRequiredTags`、`ConfEffectImmunityTags` 和 `ConfOngoingRequiredTags` 的执行路径仍使用旧 map 和 ASC 缓冲，而不是生产 `BattleTags`。这三个条件不属于本次驱散修复；上线前应为所用条件跑正反例，不能以驱散、Ability 冷却或 Tag 授予的测试证明其可用。

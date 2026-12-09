@@ -4,8 +4,7 @@
     "references": [
         "NexusFramework",
         "NexusFramework.GAS",
-        "Unity.Entities",
-        "Unity.Collections"
+        "NexusFramework.ECS"
     ],
     "includePlatforms": [
         "Editor"

@@ -2,9 +2,9 @@
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.0.0
 
-核对基准：Core `2.0.0`，工作区源码基于 `43649f9`；运行证据见[项目测试](../tests/T005-project-verification.md)。
+核对基准：Core `2.0.0`，工作区源码基于 `43649f9`；运行证据见[项目测试](../tests/T005-project-verification.md)。P002 后的服务装配、域授权和 Carrier 分区以 [D015](D015-core-service-composition.md) 为准。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|

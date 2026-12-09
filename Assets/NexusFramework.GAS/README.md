@@ -1,6 +1,8 @@
 # NexusFramework GAS
 
-最后编辑版本：2.1.0
+最后编辑版本：未发布
+
+**下文的安装和示例固定对应已发布的 GAS `2.1.0`。** 当前源码的 GAS 已改用 ECS 帧快照与 `Request*`，不要复制下文旧服务代码。先从[开发者手册](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guide-index.md)选择版本。
 
 **从 2.0.0 升级需迁移公共 API，并将 Core 同步升级到 2.1.0。** 参见 [2.1.0 变更日志](./CHANGELOG.md)。
 
@@ -11,6 +13,8 @@
 要求 Unity 2022.3.0f1 或更高版本。UPM 只支持精确版本，不支持 `^`、`~` 或范围表达式。
 
 必须同时声明 Core 与 GAS 两个 Git 依赖（UPM 无法从 `?path=` 推断同仓库的另一个包）：
+
+每行分别安装一个包：`?path=` 是仓库内的包目录，`#` 后是对应的发布标签。两项应同时合并到现有 `dependencies`，不覆盖工程的其他依赖。
 
 ```json
 {
@@ -52,8 +56,10 @@ using NexusFramework.GAS.Queries;
 using NexusFramework.GAS.Services;
 using UnityEngine;
 
+// 以下是已发布 GAS 2.1.0 的服务与 FixedStep 示例，不使用预览版的宿主帧 API。
 public sealed class MyGasArchitecture : GASArchitecture
 {
+    // 属性集、属性、ASC、效果和技能的 Code 各有用途；不要替代运行时角色 ID。
     public const int AttrSetId = 1;
     public const int HpCode = 1;
     public const int HeroAscId = 1;
@@ -118,6 +124,7 @@ public sealed class MyGasArchitecture : GASArchitecture
                         AttrCode = HpCode,
                         Operation = GEOperation.Minus,
                         Magnitude = 25f,
+                        // 使用战斗运行时的 MMC 类型；MMCNone 表示按配置中的固定量计算。
                         MMC = new NexusFramework.GAS.ECS.MMCConfig
                         {
                             MmcType = typeof(MMCNone)
@@ -133,6 +140,7 @@ public sealed class MyGasArchitecture : GASArchitecture
             new ConfAbilityBaseInfo { Code = HitAbilityCode, Level = 1 },
             new MCConfAbilityLogic
             {
+                // 发布版会扫描内置逻辑并按短名注册。本例配置了技能，但下面直接施加效果以单独验收数值。
                 AbilityLogicType = nameof(ALApplyEffect),
                 Param = new XParamEffectIDs(new[] { DamageEffectId })
             }
@@ -152,6 +160,7 @@ public sealed class GasQuickStart : MonoBehaviour
         // 创建 Carrier 与 ECS Entity，并按 AscConfig 初始化属性、Tag 与技能
         int hero = mArchitecture.CreateGASCarrier("Hero", MyGasArchitecture.HeroAscId);
 
+        // 用发布版自带的标签服务查询 ASC 预设赋予的 State 标签。
         ITagService tags = mArchitecture.GetService<ITagService>();
         bool hasState = tags.HasTag(hero, "State");
 
@@ -159,10 +168,12 @@ public sealed class GasQuickStart : MonoBehaviour
         mArchitecture.GetService<EffectService>()
             .ApplyEffect(MyGasArchitecture.DamageEffectId, hero, hero);
 
+        // 让该版本的固定步管线推进。等待五步仅用于冒烟示例，不是正式的完成协议。
         for (int i = 0; i < 5; i++)
             yield return new WaitForFixedUpdate();
 
         var attributes = mArchitecture.GetService<AttributeService>();
+        // 按角色、属性集、属性 Code 读取当前值；HP 应从 100 降到 75。
         float hp = attributes.GetCurrentValue(
             hero, MyGasArchitecture.AttrSetId, MyGasArchitecture.HpCode);
         Debug.Log($"HP={hp}, State={hasState}"); // 75, true
@@ -177,6 +188,7 @@ public sealed class GasQuickStart : MonoBehaviour
         Debug.Log($"Query HP={queried}");
     }
 
+    // 本例手动构造架构，所以由同一个场景入口释放它拥有的 World。
     private void OnDestroy() => mArchitecture?.Dispose();
 }
 ```

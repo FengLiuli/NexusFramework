@@ -242,7 +242,7 @@ namespace NexusFramework.Core.Tests
         public void SerializeAndDeserialize_IdRefTrait_WritesKeyNotRuntimeId()
         {
             const string potionKey = "core:item.potion";
-            var definitions = arch.GetService<IIdService>();
+            var definitions = arch.GetService<IIDService>();
             var potionId = definitions.Intern(IdRefTestTrait.Domain, potionKey);
             Assert.That(potionId, Is.Positive);
 
@@ -261,7 +261,7 @@ namespace NexusFramework.Core.Tests
             target.RegisterType("Other");
             var targetTypeId = target.RegisterType("Test");
             Assert.That(targetTypeId, Is.Not.EqualTo(manager.GetTypeId("Test")));
-            var targetDefinitions = targetArch.GetService<IIdService>();
+            var targetDefinitions = targetArch.GetService<IIDService>();
             targetDefinitions.Intern(IdRefTestTrait.Domain, "core:item.other");
             var expectedId = targetDefinitions.Intern(IdRefTestTrait.Domain, potionKey);
             Assert.That(expectedId, Is.Positive.And.Not.EqualTo(potionId));

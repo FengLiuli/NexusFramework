@@ -1,6 +1,8 @@
 # NexusFramework Core
 
-最后编辑版本：2.1.0
+最后编辑版本：未发布
+
+[开发者手册](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guide-index.md)区分已发布 Git 包与当前源码。下文保留 2.1.0 安装示例（与 GAS 2.1.0 搭配）；Core 单装或使用工作区源码时，从手册选择对应路线。
 
 **从 2.0.0 升级需迁移公共 API。** 参见 [2.1.0 变更日志](./CHANGELOG.md)及[迁移表](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.0/docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 
@@ -11,6 +13,8 @@
 要求 Unity 2022.3.0f1 或更高版本。UPM 只支持精确版本，不支持 `^`、`~` 或范围表达式。
 
 在宿主工程的 `Packages/manifest.json` 中添加：
+
+键是 Core 的 UPM 包名。`?path=` 指向仓库里的 Core 包目录，`#core-v2.1.0` 固定发布标签；把这条依赖合并到现有 `dependencies` 中。
 
 ```json
 {
@@ -38,12 +42,14 @@ using NexusFramework;
 using NexusFramework.DataCarrier;
 using UnityEngine;
 
+// 位置是每个载体独有的字段，用可序列化 Trait 保存，而不是作为架构全局属性。
 [System.Serializable]
 public sealed class PositionTrait : DataTrait
 {
     public Vector3 Position;
 }
 
+// 这个 Model 保存本会话的玩家句柄，不负责持久化位置或跨会话解析编号。
 public sealed class PlayerModel : AbstractModel
 {
     public int PlayerCarrier { get; set; }
@@ -57,10 +63,12 @@ public sealed class PlayerService : AbstractService
 
     protected override void OnInit() { }
 
+    // 把创建与初始化集中在服务中，场景脚本只读结果并接入标签与表现。
     public void CreatePlayer()
     {
         var carriers = this.GetService<ICarrierService>();
         PlayerCarrier = carriers.CreateCarrier("core:player");
+        // 用 JSON 描述写入初始位置 (1, 1, 1)；它不是后续实时修改 Trait 的方式。
         carriers.AddTrait(PlayerCarrier, typeof(PositionTrait),
             JsonUtility.ToJson(new PositionTrait { Position = Vector3.one }));
         this.GetModel<PlayerModel>().PlayerCarrier = PlayerCarrier;
@@ -73,6 +81,7 @@ public sealed class GameArchitecture : Architecture
 {
     public override string ArchitectureType => "Game";
 
+    // 工厂通过此公开构造器传入架构编号；编号与玩家的运行时句柄无关。
     public GameArchitecture(byte instanceId) : base(instanceId) { }
 
     protected override void RegisterComponents()
@@ -82,6 +91,7 @@ public sealed class GameArchitecture : Architecture
         RegisterService(new PlayerService());
     }
 
+    // 组件已经初始化，在架构启动钩子创建玩家，确保工厂返回后可读。
     protected override void OnInit() => GetService<PlayerService>().CreatePlayer();
 }
 
@@ -96,10 +106,12 @@ public sealed class GameBootstrap : MonoBehaviour
         mArchitecture = ArchitectureFactory.CreateArchitecture("Game");
         if (mArchitecture == null) return;
 
+        // 先订阅 Tag 变更，再向实时服务写入标签，避免错过同步通知。
         mTagSubscription = mArchitecture.RegisterEvent<CarrierTagAddedEvent>(
             e => Debug.Log($"carrier {e.Carrier} +tag {e.Key}"));
 
         var service = mArchitecture.GetService<PlayerService>();
+        // 读取该玩家的 Trait 快照副本；改这个对象不会回写载体。
         var trait = mArchitecture.GetService<ICarrierService>()
             .GetTrait<PositionTrait>(service.PlayerCarrier);
         Debug.Log(trait.Position);
@@ -109,6 +121,7 @@ public sealed class GameBootstrap : MonoBehaviour
 
     private void OnDestroy()
     {
+        // 先注销场景监听，再由同一个工厂关闭它拥有的架构。
         mTagSubscription?.UnRegister();
         if (mArchitecture != null)
             ArchitectureFactory.DestroyArchitecture(mArchitecture.ArchitectureId);
@@ -122,7 +135,7 @@ public sealed class GameBootstrap : MonoBehaviour
 - **Service / Model / Utility**：按权限分层注册的业务组件，统一实现 `ICanInit`，由容器在架构 `OnInit()` 之前初始化；组件依赖声明不保证初始化顺序。
 - **Carrier / Trait**：多实例数据容器。Carrier 实例是架构内唯一的 `int` 句柄，Trait 按 `typeof(T)` 精确挂载。
 - **Tag**：点分层字符串（如 `entity.player`），支持父子层级匹配；由 `ITagService` 独立管理。
-- **Identity**：架构内按域分配 ID，通过 `GetService<IIdService>()` 获取；框架保留域对普通调用方只读。
+- **Identity**：架构内按域分配 ID，保留域对普通调用方只读。已发布的 `2.1.0` 用 `GetService<IIdService>()`；P002 未发布工作区改用 `GetService<IIDService>()`，并将 Carrier 实例按类型分域。见 [API 迁移](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D015-core-service-composition.md#公开-api-迁移)。
 
 ## 关键约束
 

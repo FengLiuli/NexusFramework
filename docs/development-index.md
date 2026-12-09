@@ -1,26 +1,38 @@
 # 开发索引
 
-最后编辑版本：2.1.0
+最后编辑版本：未发布
 
-Core / GAS `2.1.0` 的服务装配、Carrier/Tag/ID 与 GAS 迁移见 [I002 实现记录](implementations/I002-core-service-composition.md)。这里按库、模块和组件提供入口；交付、验证、已知问题和规划是不同的结论，逐项依据以正文为准。
+未发布工作区的服务分层、域授权和 Carrier 分域见 [D015](designs/D015-core-service-composition.md)、[I003](implementations/I003-core-service-composition-fix.md)及 [T006](tests/T006-core-service-composition-fix.md#m4-verification)。Core / GAS `2.1.0` 的历史实现仍见 [I002](implementations/I002-core-service-composition.md)。里程碑与接续范围见 [P002 修复计划](plans/P002-core-service-composition-fix.md)。交付、验证、已知问题和规划按正文区分。
+
+手册改写的范围与接入入口见 [I005](implementations/I005-developer-guides.md)，示例主流程实际执行记录见 [T008](tests/T008-developer-guides.md)。
 
 ## NF.Core
 
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
-| 架构与消息 | `Architecture`、`ArchitectureFactory` | [初始化与状态归属](designs/D010-core-runtime.md#架构与状态归属) · [源码](implementations/I001-current-source-entrypoints.md#core-architecture) · [验证](tests/T005-project-verification.md#core-checks) · [关闭事件问题](issues/IS001-core.md#关闭后的事件监听) · [R012 内核服务装配与标识（2.1.0）](requirements/R012-core-service-composition.md) · [D015 装配设计初稿](designs/D015-core-service-composition.md#装配与生命周期) |
-| Carrier、Trait 与索引 | `CarrierManager`、`DataTrait`、`CarrierIndex`、`CarrierGroupIndex` | [设计](designs/D010-core-runtime.md#carriertrait-与查询索引) · [源码](implementations/I001-current-source-entrypoints.md#core-carrier) · [验证](tests/T005-project-verification.md#core-checks) · [销毁分配问题](issues/IS001-core.md#载体销毁的索引快照分配) · [R012（2.1.0）](requirements/R012-core-service-composition.md) · [R013 ECS Carrier 扩展（未发布）](requirements/R013-ecs-carrier-extension.md) · [D015 读写设计初稿](designs/D015-core-service-composition.md#carrier-两种读写模式) |
-| Identity 与 Tag | `IdRegistry`、`KeyIndex`、`CarrierTagService` | [R011 标识边界](requirements/R011-identity-system.md) · [设计](designs/D010-core-runtime.md#identity-与持久化边界) · [源码](implementations/I001-current-source-entrypoints.md#core-identity-and-tags) · [验证](tests/T005-project-verification.md#core-checks) · [来源判重问题](issues/IS001-core.md#重复注册的来源判定) · [R012（2.1.0）](requirements/R012-core-service-composition.md) · [R013（未发布）](requirements/R013-ecs-carrier-extension.md) · [D015 ID 设计初稿](designs/D015-core-service-composition.md#id-域与回收) |
+| 架构与消息 | `Architecture`、`ArchitectureFactory` | [D015 装配与生命周期](designs/D015-core-service-composition.md#装配与生命周期) · [装配源码](implementations/I003-core-service-composition-fix.md#架构与装配) · [工厂源码](implementations/I001-current-source-entrypoints.md#core-architecture) · [R012](requirements/R012-core-service-composition.md) · [关闭事件问题](issues/IS001-core.md#关闭后的事件监听) · [D016 派发与关闭（拟）](designs/D016-ecs-carrier-snapshot.md#关闭与故障) |
+| Carrier、Trait 与索引 | `BaseCarrierService`、`BaseCarrierModel`、`CarrierIndex`、`CarrierGroupIndex` | [D015 实例分域](designs/D015-core-service-composition.md#carrier-实例按类型分域) · [读写契约](designs/D015-core-service-composition.md#carrier-两种读写模式) · [Carrier 源码](implementations/I003-core-service-composition-fix.md#carriertrait-与批次) · [索引源码](implementations/I001-current-source-entrypoints.md#core-carrier) · [R013 ECS Carrier 扩展](requirements/R013-ecs-carrier-extension.md) · [销毁分配问题](issues/IS001-core.md#载体销毁的索引快照分配) |
+| Identity 与 Tag | `IDService`、`IDModel`、`BaseTagService`、`BaseTagModel` | [D015 ID 域与回收](designs/D015-core-service-composition.md#id-域与回收) · [ID 源码](implementations/I003-core-service-composition-fix.md#id) · [Tag 源码](implementations/I003-core-service-composition-fix.md#tag-与-mmc) · [R011 标识边界](requirements/R011-identity-system.md) · [来源判重问题](issues/IS001-core.md#重复注册的来源判定) |
 | UPM 发布 | `PackageValidator`、`TransitionalApiScanner` | [发布设计](designs/D013-package-release.md) · [源码](implementations/I001-current-source-entrypoints.md#release) · [发布检查](tests/T005-project-verification.md#release-checks) |
+
+## NF.ECS
+
+| 功能模块 | 组件 | 现行文档 |
+|---|---|---|
+| World 与 ECS 执行 | `ECSRuntimeService` | [R013 库职责](requirements/R013-ecs-carrier-extension.md#库职责与依赖方向) · [D016 包边界与装配](designs/D016-ecs-carrier-snapshot.md#包边界与装配) · [切片 A 源码](implementations/I004-ecs-carrier-foundation.md#worldcarrier-与-trait) · [切片 A 验收](tests/T007-ecs-carrier-foundation.md#执行结果) |
+| ECS Carrier、Trait 与索引 | `ECSCarrierService` | [R013 独立后端](requirements/R013-ecs-carrier-extension.md#独立后端与通用数据能力) · [D016 实例、Trait 与 Tag](designs/D016-ecs-carrier-snapshot.md#实例trait-与-tag) · [切片 A 源码](implementations/I004-ecs-carrier-foundation.md#worldcarrier-与-trait) · [切片 A 验收](tests/T007-ecs-carrier-foundation.md#执行结果) |
+| 通用属性、规则与 Tag | `ECSCarrierService`、`ECSTagService` | [R013 通用数据能力](requirements/R013-ecs-carrier-extension.md#独立后端与通用数据能力) · [D016 实例、Trait 与 Tag](designs/D016-ecs-carrier-snapshot.md#实例trait-与-tag) · [A–B 存储与规则](implementations/I004-ecs-carrier-foundation.md#属性规则与来源-tag) · [切片 B 验收](tests/T007-ecs-carrier-foundation.md#切片-b-验收) |
+| 批次与快照 | `ECSRuntimeService`、`CarrierSnapshot` | [R013 读写可见性](requirements/R013-ecs-carrier-extension.md#读写可见性) · [D016 批次执行](designs/D016-ecs-carrier-snapshot.md#批次执行与回执) · [切片 C 实现](implementations/I004-ecs-carrier-foundation.md#生产批次与快照) · [切片 C 验收](tests/T007-ecs-carrier-foundation.md#切片-c-验收) |
 
 ## NF.GAS
 
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
-| 架构与 ECS 调度 | `GASArchitecture`、`WorldService` | [设计](designs/D011-gas-runtime.md#架构与数据边界) · [源码](implementations/I001-current-source-entrypoints.md#gas-architecture) · [验证](tests/T005-project-verification.md#gas-checks) · [R012（2.1.0）](requirements/R012-core-service-composition.md) · [R013（未发布）](requirements/R013-ecs-carrier-extension.md) · [D015 GAS 装配初稿](designs/D015-core-service-composition.md#托管回归与-gas-适配) |
-| Carrier、Tag 与桥接 | `GASEntityMapModel`、`EcsTagService` | [设计](designs/D011-gas-runtime.md#架构与数据边界) · [源码](implementations/I001-current-source-entrypoints.md#gas-bridge-and-tags) · [验证](tests/T005-project-verification.md#gas-checks) · [ASC 销毁问题](issues/IS002-gas.md#销毁-asc-不级联) · [R013（未发布）](requirements/R013-ecs-carrier-extension.md) · [D015 GAS 装配初稿](designs/D015-core-service-composition.md#托管回归与-gas-适配) |
+| 架构与 ECS 调度 | `GASArchitecture`、`WorldService` | [D015 GAS 装配](designs/D015-core-service-composition.md#托管回归与-gas-适配) · [装配源码](implementations/I003-core-service-composition-fix.md#gas-装配与-tag) · [World 源码](implementations/I001-current-source-entrypoints.md#gas-architecture) · [R012](requirements/R012-core-service-composition.md) · [R013](requirements/R013-ecs-carrier-extension.md) |
+| Carrier、Tag 与桥接 | `GASEntityMapModel`、`EcsTagService` | [映射源码](implementations/I001-current-source-entrypoints.md#gas-bridge-and-tags) · [Tag 域源码](implementations/I003-core-service-composition-fix.md#gas-装配与-tag) · [M4 回归](tests/T006-core-service-composition-fix.md#m4-verification) · [ASC 销毁问题](issues/IS002-gas.md#销毁-asc-不级联) · [R013](requirements/R013-ecs-carrier-extension.md) |
 | Ability 与 Timeline | `AbilityService`、`ALTimelinePlayer` | [运行管线](designs/D011-gas-runtime.md#运行管线) · [源码](implementations/I001-current-source-entrypoints.md#gas-ability-and-timeline) · [验证](tests/T005-project-verification.md#gas-checks) |
 | Effect、Attribute 与 MMC | `EffectService`、`AttributeService`、`GasMmcHelper` | [运行管线](designs/D011-gas-runtime.md#运行管线) · [源码](implementations/I001-current-source-entrypoints.md#gas-effects-and-attributes) · [验证](tests/T005-project-verification.md#gas-checks) · [效果检查限制](issues/IS002-gas.md#附加施加条件与免疫-cue) · [R013（未发布）](requirements/R013-ecs-carrier-extension.md) |
+| 按 Tag 驱散 | `SRemoveEffectWithTags`、`SRemoveEffectFromAscBuffList` | [I006 行为与源码入口](implementations/I006-gas-effect-dispel-tags.md) · [T009 回归](tests/T009-gas-effect-dispel-tags.md) · [原问题](issues/IS002-gas.md#snapshot-dispel) |
 | Cue 与事件 | `CueService`、`CueHelper`、`SEventForwarder`、`EventBridgeService` | [运行管线](designs/D011-gas-runtime.md#运行管线) · [源码](implementations/I001-current-source-entrypoints.md#gas-cues-and-events) · [验证](tests/T005-project-verification.md#gas-checks) · [事件订阅问题](issues/IS002-gas.md#事件订阅与转发不一致) |
 | 配置与代码生成 | `ConfigModel`、`IConfigLoader`、`LubanConfigLoaderGenerator` | [R003 类型映射](requirements/R003-luban-config-loader-helper-methods.md) · [R004 配置创建 ASC](requirements/R004-runtime-asc-creation-from-luban.md) · [桥接设计](designs/D012-luban-integration.md) · [源码](implementations/I001-current-source-entrypoints.md#config) · [验证](tests/T005-project-verification.md#luban-checks) · [默认配置限制](issues/IS002-gas.md#默认配置与编辑辅助) |
 | UPM 发布 | `PackageValidator`、`TransitionalApiScanner` | [发布设计](designs/D013-package-release.md) · [源码](implementations/I001-current-source-entrypoints.md#release) · [发布检查](tests/T005-project-verification.md#release-checks) |

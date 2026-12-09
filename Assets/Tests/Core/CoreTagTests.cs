@@ -78,103 +78,103 @@ namespace NexusFramework.Core.Tests
     }
 
     [TestFixture]
-    public class TagRuntimeIndexTests
+    public class BaseTagHierarchyTests
     {
-        private TagRuntimeIndex index;
-
-        private static TagRuntimeIndex CreateIndex()
-        {
-            var ids = new IDService();
-            return new TagRuntimeIndex(ids, new IdDomainAccess(ids, "core.tag"));
-        }
+        private CoreTestArchitecture architecture;
+        private ITagService tags;
 
         [SetUp]
         public void SetUp()
         {
-            index = CreateIndex();
+            architecture = CarrierTestHost.Start(out _);
+            tags = architecture.GetService<ITagService>();
         }
+
+        [TearDown]
+        public void TearDown() => architecture.Dispose();
 
         [Test]
         public void Intern_SameKey_ReturnsSameSlot()
         {
-            var slot1 = index.Intern("物品.食物.苹果");
-            var slot2 = index.Intern("物品.食物.苹果");
+            var slot1 = tags.InternTag("物品.食物.苹果");
+            var slot2 = tags.InternTag("物品.食物.苹果");
             Assert.That(slot1, Is.EqualTo(slot2));
         }
 
         [Test]
         public void Intern_DifferentKey_ReturnsDifferentSlot()
         {
-            var slot1 = index.Intern("物品.食物.苹果");
-            var slot2 = index.Intern("物品.食物.香蕉");
+            var slot1 = tags.InternTag("物品.食物.苹果");
+            var slot2 = tags.InternTag("物品.食物.香蕉");
             Assert.That(slot1, Is.Not.EqualTo(slot2));
         }
 
         [Test]
         public void Intern_ParentKey_AutoInterned()
         {
-            var childSlot = index.Intern("物品.食物.苹果");
+            var childSlot = tags.InternTag("物品.食物.苹果");
 
-            Assert.That(index.TryGetSlot("物品", out var rootSlot), Is.True);
-            Assert.That(index.TryGetSlot("物品.食物", out var foodSlot), Is.True);
+            Assert.That(tags.TryGetTagId("物品", out var rootSlot), Is.True);
+            Assert.That(tags.TryGetTagId("物品.食物", out var foodSlot), Is.True);
 
-            Assert.That(index.MatchesOrIsAncestor(childSlot, rootSlot), Is.True);
-            Assert.That(index.MatchesOrIsAncestor(childSlot, foodSlot), Is.True);
+            Assert.That(tags.MatchesOrIsAncestor(childSlot, rootSlot), Is.True);
+            Assert.That(tags.MatchesOrIsAncestor(childSlot, foodSlot), Is.True);
         }
 
         [Test]
         public void TryGetSlot_ExistingKey_ReturnsTrue()
         {
-            index.Intern("物品.食物");
-            Assert.That(index.TryGetSlot("物品.食物", out var slot), Is.True);
-            Assert.That(slot.IsValid, Is.True);
+            tags.InternTag("物品.食物");
+            Assert.That(tags.TryGetTagId("物品.食物", out var slot), Is.True);
+            Assert.That(slot, Is.Positive);
         }
 
         [Test]
         public void TryGetSlot_UnknownKey_ReturnsFalse()
         {
-            Assert.That(index.TryGetSlot("未知.Tag", out _), Is.False);
+            Assert.That(tags.TryGetTagId("未知.Tag", out _), Is.False);
         }
 
         [Test]
         public void GetKey_ReturnsCorrectString()
         {
-            var slot = index.Intern("狀態.中毒");
-            Assert.That(index.GetKey(slot), Is.EqualTo("狀態.中毒"));
+            var slot = tags.InternTag("狀態.中毒");
+            Assert.That(tags.GetTagKey(slot), Is.EqualTo("狀態.中毒"));
         }
 
         [Test]
-        public void GetKey_WrongSlot_Throws()
+        public void GetKey_SlotAbsentFromThisArchitecture_ReturnsNull()
         {
-            var otherIndex = CreateIndex();
-            var slot = otherIndex.Intern("Other.Tag");
+            using var otherArchitecture = CarrierTestHost.Start(out _);
+            var slot = otherArchitecture.GetService<ITagService>().InternTag("Other.Tag");
 
-            Assert.Throws<ArgumentException>(() => index.GetKey(slot));
+            Assert.That(slot, Is.Positive);
+            Assert.That(tags.GetTagKey(slot), Is.Null);
         }
 
         [Test]
         public void MatchesOrIsAncestor_ExactMatch_ReturnsTrue()
         {
-            var slot = index.Intern("物品.食物");
-            Assert.That(index.MatchesOrIsAncestor(slot, slot), Is.True);
+            var slot = tags.InternTag("物品.食物");
+            Assert.That(tags.MatchesOrIsAncestor(slot, slot), Is.True);
         }
 
         [Test]
         public void MatchesOrIsAncestor_ParentMatch_ReturnsTrue()
         {
-            var child = index.Intern("裝備.武器.劍");
-            Assert.That(index.TryGetSlot("裝備", out var rootSlot), Is.True);
-            Assert.That(index.MatchesOrIsAncestor(child, rootSlot), Is.True);
+            var child = tags.InternTag("裝備.武器.劍");
+            Assert.That(tags.TryGetTagId("裝備", out var rootSlot), Is.True);
+            Assert.That(tags.MatchesOrIsAncestor(child, rootSlot), Is.True);
         }
 
         [Test]
         public void MatchesOrIsAncestor_DifferentBranch_ReturnsFalse()
         {
-            var child = index.Intern("物品.食物.蘋果");
+            var child = tags.InternTag("物品.食物.蘋果");
             // 先 intern "裝備" 确保它在索引中存在，再验证不同分支不匹配
-            var equipChild = index.Intern("裝備.武器.劍");
-            Assert.That(index.TryGetSlot("裝備", out var equipSlot), Is.True);
-            Assert.That(index.MatchesOrIsAncestor(child, equipSlot), Is.False);
+            var equipChild = tags.InternTag("裝備.武器.劍");
+            Assert.That(tags.TryGetTagId("裝備", out var equipSlot), Is.True);
+            Assert.That(tags.MatchesOrIsAncestor(child, equipSlot), Is.False);
         }
     }
 
@@ -709,7 +709,7 @@ namespace NexusFramework.Core.Tests
         {
             using var arch = CarrierTestHost.Start(out var manager);
             var tagService = arch.GetService<ITagService>();
-            var ids = arch.GetService<IIdService>();
+            var ids = arch.GetService<IIDService>();
             manager.RegisterType("Test");
 
             var c = manager.CreateCarrier("Test");

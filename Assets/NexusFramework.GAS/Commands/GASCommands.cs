@@ -13,7 +13,7 @@ namespace NexusFramework.GAS.Commands
 
         protected override void OnExecute()
         {
-            this.GetService<EffectService>().ApplyEffect(ConfigId, Target, Source);
+            ((GASArchitecture)Architecture).RequestApplyEffect(ConfigId, Target, Source);
         }
     }
 
@@ -25,7 +25,7 @@ namespace NexusFramework.GAS.Commands
 
         protected override void OnExecute()
         {
-            this.GetService<AbilityService>().TryActivate(Carrier, AbilityCode, Param);
+            ((GASArchitecture)Architecture).RequestActivateAbility(Carrier, AbilityCode, Param);
         }
     }
 }

@@ -9,6 +9,7 @@
 | [导出路径与编辑器等待](#导出路径与编辑器等待) | 未开始 | `43649f9`，脚本、资源与编辑器入口静态核对。 |
 | [示例表缺运行时逻辑配套](#示例表缺运行时逻辑配套) | 未开始 | `43649f9`，三个表内名称只定位到 `cfg` 数据类型；未做全链复测。 |
 | [MCP 本机路径和 Skill 交付边界](#mcp-与-skill-交付边界) | 未开始 | `43649f9`，当前配置含绝对路径；项目级 Skill 已移除，需求待裁决。 |
+| [生成桥接未解包部分技能参数](#nested-ability-param) | 未开始 | 按实际生成类型和填充入口核对；当前指南说明手写转换。 |
 
 ## 范围
 
@@ -26,3 +27,9 @@
 ## MCP 与 Skill 交付边界
 
 仓库仍提供 MCP 二进制和项目配置，但 `.mcp.json` 的绝对路径不能直接跨机器复用；未配置上游文档根时 `search_docs` 无法提供文档。历史交付里的 6 份项目级 Luban Skill 已随 `392f93a` 移除。当前按 [Tools README](../../Tools/README.md) 使用本机路径或直接调用 CLI；是否恢复团队接入和 Skill 的验收要求见 [R005](../requirements/R005-luban-ai-toolchain.md#交付边界待裁决)。
+
+<a id="nested-ability-param"></a>
+
+## 生成桥接未解包部分技能参数
+
+短名及参数类型正确注册后，`ValidateConfigs()` 仍可能漏掉技能参数没有填充的情况。[生成器 `CreateAbilityLogicParam`](../../Assets/NexusFramework.GAS/Editor/CodeGen/LubanConfigLoaderGenerator.cs) 把整条逻辑 bean 传给 `XParamFiller.Fill`，且不检查返回值；[生成的 `cfg.ALApplyEffect`](../../Assets/Demo/Emberheart/GAS/TableClass/ALApplyEffect.cs) 将运行时需要的 `IDs` 放在 `Param.IDs`，整条 bean 没有对应字段。对同形状的配置可在宿主显式取出 `Param` 进行映射，或改走代码配置。[T008](../tests/T008-developer-guides.md)验证了解包后的字段映射，未完成正式桥接修复。

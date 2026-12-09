@@ -8,7 +8,7 @@ namespace NexusFramework.GAS.Models
     /// 配置数据缓存——持有所有已加载的配置字典。
     /// 通过 RegisterEffect 等方法填充，通过 GetGameplayEffectConfig 等方法查询。
     /// </summary>
-    public class ConfigModel : AbstractModel
+    public class ConfigModel : AbstractModel, IAbilityConfigProvider
     {
         private readonly Dictionary<int, GameplayEffectComponentConfig[]> _effects = new();
         private readonly Dictionary<int, AbilityComponentConfig[]> _abilities = new();
@@ -81,6 +81,8 @@ namespace NexusFramework.GAS.Models
 
         public Config.AttrSetDef? GetAttrSetDef(int attrSetId)
             => _attrSetDefs.TryGetValue(attrSetId, out var d) ? d : null;
+
+        internal IEnumerable<KeyValuePair<int, Config.AttrSetDef>> GetAttributeSetDefinitions() => _attrSetDefs;
 
         /// <summary>按 ID 取时间轴定义，不存在返回 null。</summary>
         public XParamTimeline GetTimelineAbilityParam(int id)

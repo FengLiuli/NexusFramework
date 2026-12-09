@@ -81,6 +81,16 @@ namespace NexusFramework.GAS.Demo
             RegisterAbilities(model);
             RegisterTags(model);
             RegisterMmcs(model);
+            model.RegisterAttrSetDef(1, new AttrSetDef
+            {
+                AttrSetCode = 1,
+                Attributes = new[]
+                {
+                    new AttrInitDef { Code = 1, UseMinValue = true, UseMaxValue = true, MaxValue = 9999f },
+                    new AttrInitDef { Code = 2, UseMinValue = true, UseMaxValue = true, MaxValue = 9999f },
+                    new AttrInitDef { Code = 3 }
+                }
+            });
         }
 
         private static void RegisterEffects(ConfigModel model)

@@ -8,6 +8,7 @@ namespace NexusFramework.Core.Tests
     [TestFixture]
     public class CarrierMmcTests
     {
+        private static readonly IMMCUtility Mmc = new MMCUtility();
         [Test]
         public void TryEvaluate_InterleavedOperations_UsesStageOrder()
         {
@@ -22,7 +23,7 @@ namespace NexusFramework.Core.Tests
                 new CarrierModifier(Operation.BaseOverride, 10)
             };
 
-            Assert.That(CarrierMmc.TryEvaluate(100, modifiers, out var result), Is.True);
+            Assert.That(Mmc.TryEvaluate(100, modifiers, out var result), Is.True);
             Assert.That(result, Is.EqualTo(23d));
         }
 
@@ -35,9 +36,9 @@ namespace NexusFramework.Core.Tests
             var increment = new CarrierModifier(add, 1);
             var decrement = new CarrierModifier(subtract, currentValue);
 
-            Assert.That(CarrierMmc.TryEvaluate(currentValue, new[] { increment, decrement }, out var first), Is.True);
+            Assert.That(Mmc.TryEvaluate(currentValue, new[] { increment, decrement }, out var first), Is.True);
             Assert.That(first, Is.EqualTo(0d));
-            Assert.That(CarrierMmc.TryEvaluate(currentValue, new[] { decrement, increment }, out var second), Is.True);
+            Assert.That(Mmc.TryEvaluate(currentValue, new[] { decrement, increment }, out var second), Is.True);
             Assert.That(second, Is.EqualTo(1d));
         }
 
@@ -47,7 +48,7 @@ namespace NexusFramework.Core.Tests
             var multiply = new CarrierModifier(Operation.Multiply, 2);
             var divide = new CarrierModifier(Operation.Divide, 2);
 
-            Assert.That(CarrierMmc.TryEvaluate(double.MaxValue, new[] { divide, multiply }, out var result), Is.True);
+            Assert.That(Mmc.TryEvaluate(double.MaxValue, new[] { divide, multiply }, out var result), Is.True);
             Assert.That(result, Is.EqualTo(double.MaxValue));
             AssertRejected(double.MaxValue, multiply, divide);
         }
@@ -62,7 +63,7 @@ namespace NexusFramework.Core.Tests
                 new CarrierModifier(Operation.BaseOverride, 0)
             };
 
-            Assert.That(CarrierMmc.TryEvaluate(100, modifiers, out var result), Is.True);
+            Assert.That(Mmc.TryEvaluate(100, modifiers, out var result), Is.True);
             Assert.That(result, Is.EqualTo(2d));
         }
 
@@ -76,7 +77,7 @@ namespace NexusFramework.Core.Tests
                 new CarrierModifier(Operation.FinalAdd, 2)
             };
 
-            Assert.That(CarrierMmc.TryEvaluate(100, modifiers, out var result), Is.True);
+            Assert.That(Mmc.TryEvaluate(100, modifiers, out var result), Is.True);
             Assert.That(result, Is.EqualTo(0d));
         }
 
@@ -90,9 +91,9 @@ namespace NexusFramework.Core.Tests
             };
             var secondModifiers = new[] { new CarrierModifier(Operation.BaseAdd, 5) };
 
-            Assert.That(CarrierMmc.TryEvaluate(100, firstModifiers, out var first), Is.True);
+            Assert.That(Mmc.TryEvaluate(100, firstModifiers, out var first), Is.True);
             Assert.That(first, Is.EqualTo(220d));
-            Assert.That(CarrierMmc.TryEvaluate(first, secondModifiers, out var second), Is.True);
+            Assert.That(Mmc.TryEvaluate(first, secondModifiers, out var second), Is.True);
             Assert.That(second, Is.EqualTo(225d));
         }
 
@@ -100,7 +101,7 @@ namespace NexusFramework.Core.Tests
         [TestCase(13d)]
         public void TryEvaluate_EmptyModifiers_PreservesCurrentValue(double currentValue)
         {
-            Assert.That(CarrierMmc.TryEvaluate(currentValue, Array.Empty<CarrierModifier>(), out var result), Is.True);
+            Assert.That(Mmc.TryEvaluate(currentValue, Array.Empty<CarrierModifier>(), out var result), Is.True);
             Assert.That(result, Is.EqualTo(currentValue));
         }
 
@@ -109,7 +110,7 @@ namespace NexusFramework.Core.Tests
         {
             var modifiers = new[] { new CarrierModifier(Operation.Multiply, 0) };
 
-            Assert.That(CarrierMmc.TryEvaluate(13, modifiers, out var result), Is.True);
+            Assert.That(Mmc.TryEvaluate(13, modifiers, out var result), Is.True);
             Assert.That(result, Is.EqualTo(0d));
         }
 
@@ -171,7 +172,7 @@ namespace NexusFramework.Core.Tests
 
         private static void AssertRejected(double currentValue, params CarrierModifier[] modifiers)
         {
-            Assert.That(CarrierMmc.TryEvaluate(currentValue, modifiers, out var result), Is.False);
+            Assert.That(Mmc.TryEvaluate(currentValue, modifiers, out var result), Is.False);
             Assert.That(result.Equals(currentValue), Is.True);
         }
     }

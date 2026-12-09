@@ -20,6 +20,7 @@ namespace NexusFramework.GAS.Tests.ECS
         private ConfigModel _configModel;
         private EntityManager _em;
         private World _world;
+        private int _carrierWithNativeTagConfig;
 
         private const int TimelineId = 9001;
 
@@ -47,9 +48,21 @@ namespace NexusFramework.GAS.Tests.ECS
         [TearDown]
         public void TearDown()
         {
-            ProbeAbilityTask.Clear();
-            _arch?.Dispose();
-            _arch = null;
+            try
+            {
+                if (_carrierWithNativeTagConfig != 0)
+                {
+                    _abilityService.RemoveAbility(_carrierWithNativeTagConfig, 900);
+                    _arch.DestroyGASCarrier(_carrierWithNativeTagConfig);
+                }
+            }
+            finally
+            {
+                _carrierWithNativeTagConfig = 0;
+                ProbeAbilityTask.Clear();
+                _arch?.Dispose();
+                _arch = null;
+            }
         }
 
         /// <summary>构造一条只含探针片段的时间轴并注册。</summary>
@@ -73,16 +86,18 @@ namespace NexusFramework.GAS.Tests.ECS
         }
 
         /// <summary>构造一条挂 ALTimeline 逻辑的能力并授予给载体。</summary>
-        private int GrantTimelineAbility()
+        private int GrantTimelineAbility(params AbilityComponentConfig[] extraConfigs)
         {
-            _configModel.RegisterAbility(900, new AbilityComponentConfig[]
+            var configs = new List<AbilityComponentConfig>
             {
                 new TestAbilityLogicConfig
                 {
                     AbilityLogicType = nameof(ALTimeline),
                     Param = new XParamALTimelineID(TimelineId)
                 }
-            });
+            };
+            configs.AddRange(extraConfigs);
+            _configModel.RegisterAbility(900, configs.ToArray());
 
             var carrier = _arch.CreateGASCarrier("TestUnit");
             _abilityService.GrantAbility(carrier, 900, _arch);
@@ -93,6 +108,48 @@ namespace NexusFramework.GAS.Tests.ECS
         {
             for (var i = 0; i < frames; i++)
                 _world.Update();
+        }
+
+        [Test]
+        public void RequiredTagGatesActivationAndCancellingClearsOwnedTagAndTask()
+        {
+            const int abilityCode = 900;
+            const string requiredTag = "Faction.Player";
+            const string ownedTag = "State.Burning";
+            var tags = _arch.GetService<ITagService>();
+            RegisterProbeTimeline(50, false, (0, 30));
+            var carrier = _carrierWithNativeTagConfig = GrantTimelineAbility(
+                new ConfAbilityActivationRequiredTags { all = new[] { tags.InternTag("Faction") } },
+                new ConfAbilityActivationOwnedTags { tags = new[] { tags.InternTag(ownedTag) } });
+            var owner = _arch.GetModel<GASEntityMapModel>().GetGASEntity(carrier);
+            var activations = new List<(Entity Owner, int Code)>();
+            _arch.RegisterEvent<AbilityActivatedEvent>(evt => activations.Add((evt.Owner, evt.AbilityCode)));
+
+            Assert.That(_abilityService.TryActivate(carrier, abilityCode), Is.True);
+            TickWorld(3);
+            Assert.That(_abilityService.IsActive(carrier, abilityCode), Is.False);
+            Assert.That(tags.HasTag(carrier, ownedTag), Is.False);
+            Assert.That(ProbeAbilityTask.Log, Is.Empty);
+            Assert.That(activations, Is.Empty);
+
+            Assert.That(tags.AddTag(carrier, requiredTag), Is.True);
+            Assert.That(_abilityService.TryActivate(carrier, abilityCode), Is.True);
+            TickWorld(3);
+            Assert.That(_abilityService.IsActive(carrier, abilityCode), Is.True);
+            Assert.That(tags.HasTag(carrier, ownedTag), Is.True);
+            Assert.That(ProbeAbilityTask.Log, Does.Contain("begin:0"));
+            Assert.That(activations, Is.EqualTo(new[] { (owner, abilityCode) }));
+
+            _abilityService.TryCancel(carrier, abilityCode);
+            TickWorld(3);
+            Assert.That(_abilityService.IsActive(carrier, abilityCode), Is.False);
+            Assert.That(tags.HasTag(carrier, ownedTag), Is.False);
+            Assert.That(tags.HasTag(carrier, requiredTag), Is.True);
+            Assert.That(ProbeAbilityTask.Log.FindAll(entry => entry == "dispose"), Has.Count.EqualTo(1));
+            Assert.That(ProbeAbilityTask.Log[^1], Is.EqualTo("dispose"));
+            var count = ProbeAbilityTask.Log.Count;
+            TickWorld(35);
+            Assert.That(ProbeAbilityTask.Log, Has.Count.EqualTo(count));
         }
 
         [Test]

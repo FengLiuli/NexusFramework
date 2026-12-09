@@ -4,6 +4,7 @@
     "references": [
         "NexusFramework",
         "NexusFramework.GAS",
+        "NexusFramework.ECS",
         "Luban.Runtime",
         "Unity.Entities",
         "Unity.Collections",

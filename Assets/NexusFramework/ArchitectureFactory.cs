@@ -215,21 +215,36 @@ namespace NexusFramework
         /// </summary>
         public static bool DestroyArchitecture(byte architectureId) => !mResetting && DestroyInstance(architectureId);
 
+        public static ShutdownRequest RequestDestroyArchitecture(byte architectureId)
+        {
+            if (mResetting || mDestroyingIds.Contains(architectureId) ||
+                !ArchitectureInstances.TryGetValue(architectureId, out var instance) ||
+                instance is not IArchitectureLifecycleCoordinator coordinator) return ShutdownRequest.Rejected;
+            return coordinator.RequestShutdown(() => FinishDestroy(architectureId, instance));
+        }
+
         private static bool DestroyInstance(byte architectureId)
         {
             if (!ArchitectureInstances.TryGetValue(architectureId, out var instance) ||
-                instance is Architecture { IsTransitioning: true } || !mDestroyingIds.Add(architectureId))
+                instance is Architecture { IsTransitioning: true } ||
+                instance is IArchitectureLifecycleCoordinator { HasProtectedExecution: true } || !mDestroyingIds.Add(architectureId))
                 return false;
 
             try
             {
                 instance.Shutdown();
-                if (instance.State != ArchitectureState.Shutdown) return false;
-                ArchitectureInstances.Remove(architectureId);
-                mIdOccupied[architectureId] = false;
+                return FinishDestroy(architectureId, instance);
             }
             finally { mDestroyingIds.Remove(architectureId); }
+        }
 
+        private static bool FinishDestroy(byte architectureId, IArchitecture instance)
+        {
+            if (instance.State != ArchitectureState.Shutdown ||
+                !ArchitectureInstances.TryGetValue(architectureId, out var registered) ||
+                !ReferenceEquals(instance, registered)) return false;
+            ArchitectureInstances.Remove(architectureId);
+            mIdOccupied[architectureId] = false;
             Debug.Log($"Destroyed architecture instance: {architectureId}");
             return true;
         }
@@ -280,7 +295,8 @@ namespace NexusFramework
         public static void Reset()
         {
             if (mResetting || mCreatingIds.Count != 0 || mDestroyingIds.Count != 0 ||
-                ArchitectureInstances.Values.OfType<Architecture>().Any(instance => instance.IsTransitioning))
+                ArchitectureInstances.Values.Any(instance => instance is Architecture { IsTransitioning: true } ||
+                    instance is IArchitectureLifecycleCoordinator { HasProtectedExecution: true }))
                 throw new InvalidOperationException("Cannot reset the factory during an architecture transition.");
 
             mResetting = true;

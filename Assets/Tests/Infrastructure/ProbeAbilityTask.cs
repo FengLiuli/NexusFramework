@@ -29,6 +29,11 @@ namespace NexusFramework.GAS.Tests
             Log.Add($"finish:{endFrame}");
         }
 
+        public override void Dispose()
+        {
+            Log.Add("dispose");
+        }
+
         public static void Clear()
         {
             Log.Clear();

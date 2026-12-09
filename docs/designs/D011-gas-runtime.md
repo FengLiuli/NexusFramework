@@ -2,9 +2,9 @@
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.0.0
 
-核对基准：GAS `2.0.0`，工作区源码基于 `43649f9`；行为验证见[项目测试](../tests/T005-project-verification.md)。
+核对基准：GAS `2.0.0`，工作区源码基于 `43649f9`；行为验证见[项目测试](../tests/T005-project-verification.md)。P002 后的 GAS 装配与 Tag 域归属以 [D015](D015-core-service-composition.md#托管回归与-gas-适配) 为准。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|

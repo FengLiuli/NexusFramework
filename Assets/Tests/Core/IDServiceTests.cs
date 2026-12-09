@@ -13,7 +13,7 @@ namespace NexusFramework.Core.Tests
         [Test]
         public void MixedAllocations_ShareOccupancyWithoutFabricatingKeys()
         {
-            IIdService service = new IDService();
+            IIDService service = new IDService();
 
             Assert.That(service.TryBind(Domain, "app:fixed", 1), Is.True);
             var typed = service.Allocate(Domain, 17);
@@ -40,7 +40,7 @@ namespace NexusFramework.Core.Tests
         [Test]
         public void ExplicitBind_RejectsConflictsAndSupportsSparseCode()
         {
-            IIdService service = new IDService();
+            IIDService service = new IDService();
             const int code = int.MaxValue;
 
             Assert.That(service.TryBind(Domain, "app:built-in", code), Is.True);
@@ -65,7 +65,7 @@ namespace NexusFramework.Core.Tests
         [Test]
         public void ReleaseByIdOrKey_RemovesBothDirectionsAndReusesInLifoOrder()
         {
-            IIdService service = new IDService();
+            IIDService service = new IDService();
             var first = service.Intern(Domain, "app:first");
             var second = service.Intern(Domain, "app:second");
             var third = service.Allocate(Domain, 17);
@@ -95,7 +95,7 @@ namespace NexusFramework.Core.Tests
         public void ComposedService_RejectsDirectDeinit_AndStopsIssuingIdsAfterShutdown()
         {
             using var architecture = CarrierTestHost.Start(out var carriers);
-            var service = architecture.GetService<IIdService>();
+            var service = architecture.GetService<IIDService>();
             var first = carriers.CreateCarrier("app:actor");
             Assert.That(first, Is.GreaterThan(0));
             Assert.Throws<InvalidOperationException>(() => service.Deinit());
@@ -108,8 +108,8 @@ namespace NexusFramework.Core.Tests
         [Test]
         public void DomainState_IsolatedByNameAndServiceAndClearedOnDeinit()
         {
-            IIdService first = new IDService();
-            IIdService second = new IDService();
+            IIDService first = new IDService();
+            IIDService second = new IDService();
             first.Init();
             second.Init();
 
@@ -127,24 +127,28 @@ namespace NexusFramework.Core.Tests
             Assert.That(otherId, Is.EqualTo(1));
         }
 
-        [TestCase("carrier.type")]
-        [TestCase("carrier.instance")]
-        [TestCase("core.tag")]
-        [TestCase("gas.tag")]
-        public void ReservedDomain_RequiresMatchingLiveAccessForEveryWrite(string domain)
+        [TestCase("app.fixed", false, "app.fixed")]
+        [TestCase("app.groups/", true, "app.groups/first")]
+        public void ReservedDomain_RequiresMatchingLiveAccessForEveryWrite(string scope, bool prefix, string domain)
         {
-            IIdService service = new IDService();
-            IIdService other = new IDService();
-            var access = new IdDomainAccess(service, domain);
+            var service = new IDService();
+            var other = new IDService();
+            var owner = new IdDomainTestOwner(new IdDomainDeclaration(scope, isPrefix: prefix));
+            var unrelated = new IdDomainTestOwner(new IdDomainDeclaration("app.unrelated"));
+            var otherOwner = new IdDomainTestOwner(new IdDomainDeclaration(scope, isPrefix: prefix));
+            var reservations = IdDomainTestOwner.BindStandalone(service, owner, unrelated);
+            IdDomainTestOwner.BindStandalone(other, otherOwner);
+            var access = owner.Access;
             const string key = "readable.entry";
 
             Assert.That(service.Intern(domain, key), Is.Zero);
             Assert.That(service.Allocate(" " + domain + " ", 5), Is.Zero);
             Assert.That(service.TryBind(domain, key, 1), Is.False);
-            Assert.That(service.TryBind(domain, key, 1, new IdDomainAccess(other, domain)), Is.False);
-            Assert.That(service.TryBind(domain, key, 1, new IdDomainAccess(service, Domain)), Is.False);
+            Assert.That(service.TryBind(domain, key, 1, otherOwner.Access), Is.False);
+            Assert.That(service.TryBind(domain, key, 1, unrelated.Access), Is.False);
+            Assert.That(service.TryBind(domain, key, 1, new IdDomainAccess(reservations, owner.IdDomains[0])), Is.False);
             Assert.That(service.TryBind(domain, key, 1, access), Is.True);
-            Assert.That(access.Domain, Is.EqualTo(domain));
+            Assert.That(access.Domain, Is.EqualTo(scope));
             Assert.That(access.Allows(service, domain), Is.True);
 
             Assert.That(service.Intern(domain, key), Is.Zero, "An idempotent write still requires access.");
@@ -156,24 +160,43 @@ namespace NexusFramework.Core.Tests
             Assert.That(service.TryGetKey(domain, 1, out var mapped), Is.True);
             Assert.That(mapped, Is.EqualTo(key));
 
-            access.Revoke();
+            reservations.Revoke();
             Assert.That(access.Allows(service, domain), Is.False);
             Assert.That(service.Release(domain, key, access), Is.False);
             Assert.That(service.Allocate(domain, 5, access), Is.Zero);
             Assert.That(service.IsAlive(domain, 1), Is.True);
         }
 
-        [TestCase("carrier.type")]
-        [TestCase("core.tag")]
-        [TestCase("gas.tag")]
-        public void FixedDomain_SkipsReleasedExplicitIdsButAllowsExplicitRestoration(string domain)
+        [Test]
+        public void Prefix_ProtectsUncreatedChildrenButNotAdjacentNames()
         {
-            IIdService service = new IDService();
-            var access = new IdDomainAccess(service, domain);
-            const string key = "stable.key";
+            var service = new IDService();
+            var owner = new IdDomainTestOwner(new IdDomainDeclaration("app.groups/", isPrefix: true));
+            IdDomainTestOwner.BindStandalone(service, owner);
 
-            Assert.That(service.TryBind(domain, key, 2, access), Is.True);
-            Assert.That(service.Release(domain, key, access), Is.True);
+            Assert.That(service.Allocate("app.groups/future"), Is.Zero);
+            Assert.That(service.Allocate("app.groups/", access: owner.Access), Is.Zero);
+            Assert.That(service.Allocate("app.groups/"), Is.Zero);
+            Assert.That(service.Allocate("app.groups"), Is.Positive);
+            Assert.That(service.Allocate("app.groups-other/future"), Is.Positive);
+            Assert.That(service.Allocate("app.groups/future", access: owner.Access), Is.Positive);
+        }
+
+        [TestCase(IdDomainKeyMode.IdKey, " app : stable ", "app:stable")]
+        [TestCase(IdDomainKeyMode.PlainText, " a:b:c ", "a:b:c")]
+        public void FixedDomain_SkipsReleasedExplicitIdsButAllowsExplicitRestoration(
+            IdDomainKeyMode mode, string untrimmed, string key)
+        {
+            var service = new IDService();
+            const string domain = "app.fixed";
+            var owner = new IdDomainTestOwner(new IdDomainDeclaration(domain, reuseReleasedIds: false, keyMode: mode));
+            IdDomainTestOwner.BindStandalone(service, owner);
+            var access = owner.Access;
+
+            Assert.That(service.TryBind(domain, untrimmed, 2, access), Is.True);
+            Assert.That(service.TryGetKey(domain, 2, out var stored), Is.True);
+            Assert.That(stored, Is.EqualTo(key));
+            Assert.That(service.Release(domain, untrimmed, access), Is.True);
             Assert.That(service.IsAlive(domain, 2), Is.False);
             Assert.That(service.Allocate(domain, access: access), Is.EqualTo(1));
             Assert.That(service.Allocate(domain, access: access), Is.EqualTo(3));
@@ -183,18 +206,80 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
-        public void CarrierInstanceDomain_ReusesReleasedHandlesWithNewType()
+        public void SharedSequence_UsesOneCursorAndKeepsReleasedIdsInTheirOwnDomains()
         {
-            IIdService service = new IDService();
-            const string domain = "carrier.instance";
-            var access = new IdDomainAccess(service, domain);
-            var id = service.Allocate(domain, 11, access);
+            var service = new IDService();
+            var other = new IDService();
+            var declaration = new IdDomainDeclaration("app.shared/", isPrefix: true, shareNewIds: true);
+            var owner = new IdDomainTestOwner(declaration);
+            var otherOwner = new IdDomainTestOwner(declaration);
+            IdDomainTestOwner.BindStandalone(service, owner);
+            IdDomainTestOwner.BindStandalone(other, otherOwner);
+            const string a = "app.shared/a";
+            const string b = "app.shared/b";
 
-            Assert.That(id, Is.Positive);
-            Assert.That(service.Release(domain, id, access), Is.True);
-            Assert.That(service.Allocate(domain, 12, access), Is.EqualTo(id));
-            Assert.That(service.TryGetTypeId(domain, id, out var typeId), Is.True);
-            Assert.That(typeId, Is.EqualTo(12));
+            Assert.That(service.TryOpenDomain(a, null), Is.False);
+            Assert.That(service.TryOpenDomain(a, otherOwner.Access), Is.False);
+            Assert.That(service.TryOpenDomain(owner.Access.Domain, owner.Access), Is.False);
+            Assert.That(service.TryOpenDomain(a, owner.Access), Is.True);
+            Assert.That(service.TryBind(b, "explicit", 1, owner.Access), Is.False);
+            Assert.That(service.Intern(b, "keyed", owner.Access), Is.Zero);
+            var first = service.Allocate(a, access: owner.Access);
+            Assert.That(first, Is.EqualTo(1));
+            Assert.That(service.TryOpenDomain(a, owner.Access), Is.True);
+            Assert.That(service.IsAlive(a, first), Is.True);
+            Assert.That(service.Allocate(b, access: owner.Access), Is.EqualTo(2));
+            Assert.That(other.Allocate(b, access: otherOwner.Access), Is.EqualTo(first));
+            Assert.That(service.Release(b, first, owner.Access), Is.False);
+            Assert.That(service.Release(a, first, owner.Access), Is.True);
+            Assert.That(service.Allocate(b, access: owner.Access), Is.EqualTo(3));
+            Assert.That(service.Allocate(a, access: owner.Access), Is.EqualTo(first));
         }
+
+        [Test]
+        public void SharedSequence_StopsAtIntMaxValueButCanReuseInItsOriginalDomain()
+        {
+            var sequence = new IDModel.IdSequence();
+            var next = typeof(IDModel.IdSequence).GetField("mNextId",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            next.SetValue(sequence, int.MaxValue);
+            var first = new IDModel.DomainState(true, IdDomainKeyMode.IdKey, sequence);
+            var second = new IDModel.DomainState(true, IdDomainKeyMode.IdKey, sequence);
+
+            Assert.That(first.Allocate(null, 0), Is.EqualTo(int.MaxValue));
+            Assert.That(second.Allocate(null, 0), Is.Zero);
+            Assert.That(first.Release(int.MaxValue), Is.True);
+            Assert.That(second.Allocate(null, 0), Is.Zero);
+            Assert.That(first.Allocate(null, 0), Is.EqualTo(int.MaxValue));
+            Assert.That(first.Allocate(null, 0), Is.Zero);
+        }
+    }
+
+    internal sealed class IdDomainTestOwner : AbstractService, IIdDomainConsumer
+    {
+        internal IdDomainTestOwner(IdDomainDeclaration declaration) => IdDomains = new[] { declaration };
+
+        public System.Collections.Generic.IReadOnlyList<IdDomainDeclaration> IdDomains { get; }
+        internal IdDomainAccess Access { get; private set; }
+        internal int BindCount { get; private set; }
+        internal Action OnBind { get; set; }
+
+        public void BindIdDomain(IIDService ids, IdDomainAccess access)
+        {
+            ++BindCount;
+            Access = access;
+            OnBind?.Invoke();
+        }
+
+        internal static IdDomainReservations BindStandalone(IIDService ids, params IdDomainTestOwner[] owners)
+        {
+            var reservations = new IdDomainReservations(ids, owners);
+            ids.BindDomainReservations(reservations);
+            reservations.BindConsumers();
+            return reservations;
+        }
+
+        protected override void OnInit() { }
+        protected override void OnDeinit() { }
     }
 }

@@ -1,0 +1,5 @@
+{
+    "name": "NexusFramework.ECS",
+    "references": ["NexusFramework", "Unity.Entities", "Unity.Collections", "Unity.Burst", "Unity.Mathematics"],
+    "autoReferenced": true
+}
