@@ -1,9 +1,13 @@
 # Changelog
 
-最后编辑版本：2.1.0
+最后编辑版本：2.1.1
 
 本文件记录 `com.nexusframework.core` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
+
+## [2.1.1] - 2026-12-06
+
+- 修复载体读档期间的句柄复用：若 Trait 回调销毁正在恢复的载体，读档返回 `0`，不将存档 Trait 或 Tag 挂到随后创建的载体。公开 API 与存档格式不变。
 
 ## [2.1.0] - 2026-12-04
 

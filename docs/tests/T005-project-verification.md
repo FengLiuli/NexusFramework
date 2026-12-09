@@ -2,9 +2,9 @@
 
 ## 内容清单
 
-最后编辑版本：2.1.0
+最后编辑版本：2.1.1
 
-本页分别记录 `43649f9`（两包清单 `2.0.0`）的历史证据和 [`2.1.0` 的 D015 验证记录](#d015-验证记录)。打标签前的工作区测试不等同于从发布标签安装的验收。
+本页分别记录 `43649f9`（两包清单 `2.0.0`）的历史证据、[`2.1.0` 的 D015 验证记录](#d015-验证记录)与 [Core `2.1.1` 补丁复验](#core-211-verification)。工作区测试、本地 UPM 安装和从远端标签安装分别记录。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
@@ -92,6 +92,29 @@ unity command test_status
 | AC-R012-10：公开 API 迁移 | 对照 [I002 迁移表](../implementations/I002-core-service-composition.md#api-迁移与-core-示例)检查变更入口和仓库调用；未验证外部宿主的既有项目和存档。 |
 
 未执行 Player／IL2CPP、最低支持版本、旧档兼容或 R013 生产快照验证。
+
+<a id="core-211-verification"></a>
+
+<a id="core-211-verification"></a>
+
+## Core 2.1.1 补丁复验
+
+环境：Windows、Unity `2022.3.62f2c1`。补丁工作树从 `core-v2.1.0`（`e67dd01`）分出，只交付 Core。
+
+| 检查 | 实际结果 |
+|---|---|
+| 2.1.0 序列化基线 | `CarrierTraitSerializationTests` **9/9 通过**。只加新回归后，`FromJson` 和 `ApplyIdRefs` 两个变体均复现替代载体收到旧 Tag 的问题。 |
+| 补丁 EditMode | 最终工作树的 `NexusFramework.Tests` **468/468 通过**，无失败或跳过，约 312 秒。两个新增变体均通过，确认替代载体未收到旧 Trait 或 Tag，旧号在读档结束后仍能复用。 |
+| 包元数据 | 批处理执行 `PackageValidator.ValidateFromMenu`，输出“包校验通过”。 |
+| 本地 UPM 单装 | 干净宿主解析 Core `2.1.1`，依赖锁仅包含 Core 和内置 JSON 模块。旧 API `IIdService`、`CarrierMmc.TryEvaluate()` 编译并执行成功，Carrier、Trait、Tag 保存与恢复冒烟通过。 |
+
+不包含 GAS `2.1.0` 与 Core `2.1.1` 的安装组合、最低 Unity 版本、Player 或 IL2CPP 验收。
+
+## ECS / GAS 主线集成复验
+
+环境：Windows、Unity `2022.3.62f2c1`。将 `faf31de` 的句柄恢复保护移植到支持载体分域的开发分支后，Unity 编译通过，完整 EditMode 结果为 **563/563 通过**（无失败或跳过），包括 `FromJson` 和 `ApplyIdRefs` 销毁恢复目标的两个回归用例。包校验器 `PackageValidator.ValidateAll()` 返回空错误列表。
+
+本轮没有重新验证独立三包 Git UPM 安装、Player/IL2CPP，或替代 ID 服务在回收阶段的自定义回调行为；不将此次工作区验收计为正式版本发布。
 
 ## Core Checks
 

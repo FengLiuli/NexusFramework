@@ -43,6 +43,7 @@
 #### Core Carrier
 
 - [I003 Carrier 源码入口](I003-core-service-composition-fix.md#carriertrait-与批次)：载体分域、Trait 挂载和存档；[IDataTrait.cs](../../Assets/NexusFramework/API/IDataTrait.cs) · `IIdRefTrait`：持久引用捕获与回填。
+- Core `2.1.1` 的恢复保护已移植至当前 `BaseCarrierService`：恢复期间延期回收，只向原载体写入；先摘除待回收队列，再按实例域释放，防止 ID 服务同步重入导致重复释放。
 - [CarrierIndex.cs](../../Assets/NexusFramework/DataCarrier/CarrierIndex.cs) · `CarrierIndex<TValue>`：一对一反查；[CarrierGroupIndex.cs](../../Assets/NexusFramework/DataCarrier/CarrierGroupIndex.cs) · `CarrierGroupIndex<TKey>`：分组反查。
 
 #### Core Identity and Tags

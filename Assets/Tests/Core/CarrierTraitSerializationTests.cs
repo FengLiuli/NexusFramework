@@ -275,6 +275,67 @@ namespace NexusFramework.Core.Tests
             Assert.That(trait.count, Is.EqualTo(3), "普通字段仍应恢复");
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Deserialize_DestroyedDuringRestore_DoesNotWriteToReplacement(bool duringIdRefs)
+        {
+            const string definitionKey = "core:item.restore-test";
+            var definition = arch.GetService<IIDService>().Intern(IdRefTestTrait.Domain, definitionKey);
+            var source = manager.CreateCarrier("Test");
+            Assert.That(manager.AddFixtureTrait(source, new RestoreCallbackTrait { definitionId = definition }), Is.True);
+            Assert.That(arch.GetService<ITagService>().AddTag(source, "test.saved"), Is.True);
+            var json = manager.SerializeCarrier(source);
+
+            using var targetArch = CarrierTestHost.Start(out var target);
+            targetArch.GetService<IIDService>().Intern(IdRefTestTrait.Domain, definitionKey);
+            var destroyed = 0;
+            var replacement = 0;
+            RestoreCallbackTrait.OnRestore = isIdRef =>
+            {
+                if (isIdRef != duringIdRefs) return;
+                destroyed = target.GetAllCarriers().Single();
+                if (target.DestroyCarrier(destroyed)) replacement = target.CreateCarrier("Test");
+            };
+
+            int restored;
+            try { restored = target.DeserializeCarrier(json); }
+            finally { RestoreCallbackTrait.OnRestore = null; }
+
+            Assert.That(destroyed, Is.Positive);
+            Assert.That(replacement, Is.Positive);
+            Assert.That(targetArch.GetService<ITagService>().HasTag(replacement, "test.saved"), Is.False,
+                "Saved tags must not attach to a replacement carrier.");
+            Assert.That(target.HasTrait<RestoreCallbackTrait>(replacement), Is.False);
+            Assert.That(restored, Is.Zero);
+            Assert.That(replacement, Is.Not.EqualTo(destroyed));
+            Assert.That(target.CreateCarrier("Test"), Is.EqualTo(destroyed));
+        }
+
+        [Serializable]
+        public sealed class RestoreCallbackTrait : DataTrait, IIdRefTrait
+        {
+            internal static Action<bool> OnRestore;
+            public int definitionId;
+
+            public override void FromJson(string json)
+            {
+                base.FromJson(json);
+                OnRestore?.Invoke(false);
+            }
+
+            public void CaptureIdRefs(List<IdRef> refs)
+            {
+                refs.Add(new IdRef { Domain = IdRefTestTrait.Domain, Id = definitionId });
+                definitionId = 0;
+            }
+
+            public void ApplyIdRefs(IReadOnlyList<IdRef> refs)
+            {
+                definitionId = refs[0].Id;
+                OnRestore?.Invoke(true);
+            }
+        }
+
         private static string StripAssemblyQualifiedName(string json)
         {
             return Regex.Replace(json, "\"assemblyQualifiedName\":\"[^\"]*\"",

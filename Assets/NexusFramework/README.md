@@ -2,7 +2,7 @@
 
 最后编辑版本：未发布
 
-[开发者手册](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guide-index.md)区分已发布 Git 包与当前源码。下文保留 2.1.0 安装示例（与 GAS 2.1.0 搭配）；Core 单装或使用工作区源码时，从手册选择对应路线。
+[开发者手册](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guide-index.md)区分已发布 Git 包与当前源码。下文保留 2.1.0 安装示例（与 GAS 2.1.0 搭配）；Core 单装可选已发布的 `core-v2.1.1`（修复载体恢复期间的句柄复用）；使用工作区源码时，从手册选择对应路线。
 
 **从 2.0.0 升级需迁移公共 API。** 参见 [2.1.0 变更日志](./CHANGELOG.md)及[迁移表](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.0/docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 

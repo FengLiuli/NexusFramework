@@ -7,8 +7,8 @@
   "unityRelease": "0f1",
   "keywords": ["gas", "gameplay-ability-system", "ecs", "dots"],
   "dependencies": {
-    "com.nexusframework.core": "2.1.0",
-    "com.nexusframework.ecs": "0.1.0-preview.1"
+    "com.nexusframework.core": "2.1.1",
+    "com.nexusframework.ecs": "0.1.0-pre.1"
   },
   "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/main/Assets/NexusFramework.GAS/README.md",
   "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/main/Assets/NexusFramework.GAS/CHANGELOG.md"

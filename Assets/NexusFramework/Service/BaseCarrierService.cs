@@ -130,10 +130,24 @@ namespace NexusFramework.DataCarrier
         {
             lock (lockObject)
             {
-                if (--releaseDeferralDepth != 0) return;
-                if (!disposed)
-                    foreach (var (domain, id) in pendingReleases) ids.Release(domain, id, instanceAccess);
+                if (--releaseDeferralDepth != 0 || pendingReleases.Count == 0) return;
+                if (disposed)
+                {
+                    pendingReleases.Clear();
+                    return;
+                }
+
+                // 先摘除本轮记录，避免替代 ID 服务同步重入时重复回收。
+                var releases = pendingReleases.ToArray();
                 pendingReleases.Clear();
+                List<Exception> failures = null;
+                foreach (var (domain, id) in releases)
+                {
+                    if (disposed) break;
+                    try { ids.Release(domain, id, instanceAccess); }
+                    catch (Exception ex) { (failures ??= new List<Exception>()).Add(ex); }
+                }
+                if (failures != null) throw new AggregateException("Failed to release deferred carrier IDs.", failures);
             }
         }
 
@@ -569,46 +583,70 @@ namespace NexusFramework.DataCarrier
 
         public int DeserializeCarrier(string json)
         {
-            // Trait 回调可能销毁正在恢复的实例，恢复结束前不能把其句柄发给新实例。
-            if (!TryDeferReleases()) return 0;
             try
             {
-                var carrierData = JsonUtility.FromJson<CarrierSerializationData>(json);
-                if (carrierData == null || string.IsNullOrEmpty(carrierData.typeKey))
-                {
-                    Debug.LogWarning("[Carrier] Deserialization rejected: missing typeKey.");
-                    return 0;
-                }
+                // Trait 回调可能销毁正在恢复的实例，恢复结束前不能重新分配其句柄。
+                if (!TryDeferReleases()) return 0;
+                int carrierId;
+                Dictionary<Type, IDataTrait> restoredTraits;
+                try { carrierId = RestoreCarrier(json, out restoredTraits); }
+                finally { ResumeReleases(); }
 
-                var typeId = RegisterType(carrierData.typeKey);
-                if (typeId == 0)
-                {
-                    Debug.LogWarning($"[Carrier] Unknown typeKey '{carrierData.typeKey}'.");
-                    return 0;
-                }
-
-                var carrierId = CreateCarrier(typeId);
-                if (carrierId <= 0)
-                    return 0;
-
+                // 可替换的 ID 服务在回收时也可能同步重入，需在回收完成后确认实例身份。
                 lock (lockObject)
+                    return carrierId > 0 && IsRestoreTarget(carrierId, restoredTraits) ? carrierId : 0;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"Failed to deserialize carrier: {ex.Message}");
+                return 0;
+            }
+        }
+
+        private int RestoreCarrier(string json, out Dictionary<Type, IDataTrait> restoredTraits)
+        {
+            restoredTraits = null;
+            var carrierData = JsonUtility.FromJson<CarrierSerializationData>(json);
+            if (carrierData == null || string.IsNullOrEmpty(carrierData.typeKey))
+            {
+                Debug.LogWarning("[Carrier] Deserialization rejected: missing typeKey.");
+                return 0;
+            }
+
+            var typeId = RegisterType(carrierData.typeKey);
+            if (typeId == 0)
+            {
+                Debug.LogWarning($"[Carrier] Unknown typeKey '{carrierData.typeKey}'.");
+                return 0;
+            }
+
+            var carrierId = CreateCarrier(typeId);
+            if (carrierId <= 0)
+                return 0;
+
+            lock (lockObject)
+            {
+                if (!TryGetCarrierTraitsUnsafe(carrierId, out restoredTraits, out var partition)) return 0;
+                // 恢复特征数据。单个 Trait 失败不应拖垮整个载体。
+                foreach (var traitData in carrierData.traits ?? Array.Empty<TraitSerializationData>())
                 {
-                    if (!TryGetCarrierTraitsUnsafe(carrierId, out var restoredTraits, out var partition)) return 0;
-                    // 恢复特征数据。单个 Trait 失败不应拖垮整个载体。
-                    foreach (var traitData in carrierData.traits ?? Array.Empty<TraitSerializationData>())
+                    if (!IsRestoreTarget(carrierId, restoredTraits)) return 0;
+                    var traitType = ResolveTraitType(traitData);
+                    if (traitType == null || !typeof(IDataTrait).IsAssignableFrom(traitType))
                     {
-                        var traitType = ResolveTraitType(traitData);
-                        if (traitType == null || !typeof(IDataTrait).IsAssignableFrom(traitType))
-                        {
-                            Debug.LogWarning(
-                                $"[Carrier] Unknown trait type '{traitData.typeName}' " +
-                                $"when restoring {carrierId}, skipped");
-                            continue;
-                        }
+                        Debug.LogWarning(
+                            $"[Carrier] Unknown trait type '{traitData.typeName}' " +
+                            $"when restoring {carrierId}, skipped");
+                        continue;
+                    }
 
-                        var trait = CreateTraitInstance(traitType);
-                        if (trait == null) continue;
+                    var trait = CreateTraitInstance(traitType);
+                    if (trait == null) continue;
 
+                    var attached = false;
+                    try
+                    {
+                        if (!IsRestoreTarget(carrierId, restoredTraits)) return 0;
                         try
                         {
                             trait.FromJson(traitData.data);
@@ -621,10 +659,12 @@ namespace NexusFramework.DataCarrier
                             continue;
                         }
 
+                        if (!IsRestoreTarget(carrierId, restoredTraits)) return 0;
                         // 读档：按 key 重建运行时 id，写回 Trait 字段。
                         if (trait is IIdRefTrait idRefTrait && traitData.idRefs is { Length: > 0 })
                         {
                             var refs = ResolveSerializedRefs(traitData.idRefs);
+                            if (!IsRestoreTarget(carrierId, restoredTraits)) return 0;
                             try
                             {
                                 idRefTrait.ApplyIdRefs(refs);
@@ -637,25 +677,26 @@ namespace NexusFramework.DataCarrier
                             }
                         }
 
-                        if (!TryGetCarrierTraitsUnsafe(carrierId, out var current) || !ReferenceEquals(current, restoredTraits) ||
-                            !AttachTrait(partition, carrierId, restoredTraits, traitType, trait)) DestroyTrait(trait);
+                        if (!IsRestoreTarget(carrierId, restoredTraits)) return 0;
+                        attached = AttachTrait(partition, carrierId, restoredTraits, traitType, trait);
                     }
-                    if (!routes.ContainsKey(carrierId)) return 0;
+                    finally
+                    {
+                        if (!attached) DestroyTrait(trait);
+                    }
                 }
-
-                // 锁外恢复 Tag。反序列化路径不广播 TagAdded。
-                if (carrierData.tags is { Length: > 0 })
-                    TagService?.RestoreTags(carrierId, carrierData.tags);
-
-                return IsCarrierValid(carrierId) ? carrierId : 0;
+                if (!IsRestoreTarget(carrierId, restoredTraits)) return 0;
             }
-            catch (Exception ex)
-            {
-                Debug.LogError($"Failed to deserialize carrier: {ex.Message}");
-                return 0;
-            }
-            finally { ResumeReleases(); }
+
+            // 锁外恢复 Tag。反序列化路径不广播 TagAdded。
+            if (carrierData.tags is { Length: > 0 })
+                TagService?.RestoreTags(carrierId, carrierData.tags);
+
+            return carrierId;
         }
+
+        private bool IsRestoreTarget(int carrierId, Dictionary<Type, IDataTrait> traits) =>
+            TryGetCarrierTraitsUnsafe(carrierId, out var current) && ReferenceEquals(current, traits);
 
         private TraitSerializationData SerializeTrait(IDataTrait trait)
         {

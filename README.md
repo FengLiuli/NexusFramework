@@ -8,5 +8,7 @@
 - [开发索引](docs/development-index.md)：设计、源码入口、验证证据及规划边界。
 - [想法列表](docs/brainstorm-index.md)：讨论结论及未决项。
 
+已发布的 **Core `2.1.1`** 是兼容补丁；已发布 GAS `2.1.0` 仍使用 Core `2.1.0`。详见[安装指南](docs/guides/G001-install-and-release.md)与 [Core 变更日志](Assets/NexusFramework/CHANGELOG.md#211---2026-12-06)。
+
 UPM 包：[Core](Assets/NexusFramework/README.md) · [GAS](Assets/NexusFramework.GAS/README.md)。开发文档按[总则](docs/documentation-standard.md)和[编写规范](docs/documentation-writing-standard.md)维护。
 

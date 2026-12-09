@@ -2,14 +2,14 @@
 
 ## 内容清单
 
-最后编辑版本：2.1.0
+最后编辑版本：2.1.1
 
-现行版本：Core / GAS `2.1.0`。两包使用各自标签；工作区验证与 Git 标签安装分开记录。
+现行版本：Core `2.1.1`、GAS `2.1.0`。两包使用各自标签；工作区验证与 Git 标签安装分开记录。
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
-| 包边界与版本契约 | 已完成 | `2.1.0`：两份 package.json；GAS 精确依赖 Core，Core 仅新增内置 JSON 模块。 |
-| 验证边界 | 已完成 | `2.1.0`：包文本、独立 Core 和仓库验证的边界见 [T005](../tests/T005-project-verification.md#d015-验证记录)。 |
+| 包边界与版本契约 | 已完成 | Core `2.1.1` 不变更依赖；GAS `2.1.0` 仍精确依赖 Core `2.1.0`。 |
+| 验证边界 | 已完成 | Core `2.1.1` 的包文本、独立 Core 和仓库验证见 [T005](../tests/T005-project-verification.md#core-211-verification)。 |
 
 ## 范围
 
@@ -25,7 +25,7 @@
 
 独立包允许只装 Core，也允许分别演进。两包的 `package.json` 声明 Unity `2022.3`、`unityRelease: 0f1`，而仓库编辑器版本由 [ProjectVersion.txt](../../ProjectSettings/ProjectVersion.txt) 固定；包声明并不是最低版本实测。`Assets/Demo`、仓库测试、发布校验器及外置 Luban 工具链不在两包子路径内。安装 GAS 时，Git 宿主需显式声明 Core 的 Git 依赖，否则只知道包名和版本的 UPM 无法推断同仓库子路径。
 
-按包分别打 `core-v<version>` / `gas-v<version>`，当前两个标签恰好来自同一提交，不要求未来同发。包以 manifest 的精确版本声明依赖；不要将未验证的更高版本直接记为兼容。过渡 API 由属性和包 README 的生成区块记录，不维护手抄清单。
+按包分别打 `core-v<version>` / `gas-v<version>`。`core-v2.1.1` 只交付 Core，`gas-v2.1.0` 和 `core-v2.1.0` 仍保留为上一批的配套标签。包以 manifest 的精确版本声明依赖；不要将未验证的更高版本直接记为兼容。过渡 API 由属性和包 README 的生成区块记录，不维护手抄清单。
 
 ## 验证边界
 

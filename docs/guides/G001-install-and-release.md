@@ -10,7 +10,7 @@
 |---|---|---|
 | [本地 Core 单装与 Core + ECS](#本地开发包) | 已完成 | 未发布工作区；[独立宿主已验证](../tests/T007-ecs-carrier-foundation.md#切片-c-验收)。 |
 | [本地生产 GAS 三包组合](#本地开发包) | 正在进行 | [仓库内生产 EditMode 已验证](../tests/T007-ecs-carrier-foundation.md#两处生产缺陷修复复测)，未验证独立三包 UPM 宿主。 |
-| [固定发布标签安装与迁移](#install) | 正在进行 | 依赖组合按标签内清单核对；本页未重新执行干净宿主的 Git 安装。 |
+| [固定发布标签安装与迁移](#install) | 正在进行 | 依赖组合按标签内清单核对；Core 2.1.1 的历史验收见 [T005](../tests/T005-project-verification.md#core-211-verification)，不等同于当前工作区的 Git 安装验收。 |
 
 ## 先选版本和模块
 
@@ -72,7 +72,7 @@
 }
 ```
 
-- ECS `0.1.0-preview.1` 依赖**同一工作区**的 Core 快照批次、生命周期协调接口及 Entities 相关依赖。不能用已发布的 Core `2.1.0` 或 `2.1.1` 替代，即使 UPM 初步解析通过。
+- ECS `0.1.0-pre.1` 依赖**同一工作区**的 Core 快照批次、生命周期协调接口及 Entities 相关依赖。不能用已发布的 Core `2.1.0` 或 `2.1.1` 替代，即使 UPM 初步解析通过。
 - 当前 GAS 清单依赖本地 Core 和本地 ECS；已发布 GAS 的依赖形状不同。三项一起从同一可重现的工作区来源安装，不把 `file:` 绝对路径当作团队分发方案。
 - 如果直接打开 NF 仓库本身，三个模块在 `Assets/` 内，**不要再用 UPM 安装相同程序集**。仓库自带的 [EmberheartDemo 场景](../../Assets/Demo/Scenes/EmberheartDemo.unity)、测试、发布校验菜单和 `Tools/` 不随 Git 子包分发。验证游戏代码可从当前阶段明确标记的 EditMode 证据入手，不将 Demo 的画面或数值视为已验证。
 
