@@ -116,6 +116,10 @@ unity command test_status
 
 本轮没有重新验证独立三包 Git UPM 安装、Player/IL2CPP，或替代 ID 服务在回收阶段的自定义回调行为；不将此次工作区验收计为正式版本发布。
 
+## 2.1.2 发布包安装复验
+
+Windows、Unity `2022.3.62f2c1`。在干净宿主按三个候选标签从本地 Git 安装；包锁确认 Core、ECS、GAS 均来自 Git 且指向同一提交。补齐 ECS 的粒子系统模块与 GAS 的动画模块后，三包依赖解析和批处理编译通过，`PackageValidator.ValidateAll()` 无错误。运行时结果沿用集成版的 563 项 EditMode；未在独立宿主重新运行 Play Mode 示例或 Player/IL2CPP。
+
 ## Core Checks
 
 | 验证目标 | 用例与预期 |

@@ -1,8 +1,8 @@
 # NexusFramework GAS
 
-最后编辑版本：未发布
+最后编辑版本：2.1.2
 
-**下文的安装和示例固定对应已发布的 GAS `2.1.0`。** 当前源码的 GAS 已改用 ECS 帧快照与 `Request*`，不要复制下文旧服务代码。先从[开发者手册](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guide-index.md)选择版本。
+**2.1.2 包含不兼容的 API 变更。** 现行示例见 [GAS 指南](https://github.com/FengLiuli/NexusFramework/blob/gas-v2.1.2/docs/guides/G003-gas-quickstart.md)。本页的旧 API 示例仅为 2.1.0 历史参考。
 
 **从 2.0.0 升级需迁移公共 API，并将 Core 同步升级到 2.1.0。** 参见 [2.1.0 变更日志](./CHANGELOG.md)。
 
@@ -12,22 +12,19 @@
 
 要求 Unity 2022.3.0f1 或更高版本。UPM 只支持精确版本，不支持 `^`、`~` 或范围表达式。
 
-必须同时声明 Core 与 GAS 两个 Git 依赖（UPM 无法从 `?path=` 推断同仓库的另一个包）：
-
-每行分别安装一个包：`?path=` 是仓库内的包目录，`#` 后是对应的发布标签。两项应同时合并到现有 `dependencies`，不覆盖工程的其他依赖。
+将 Core、ECS 和 GAS 三项合并到宿主 `Packages/manifest.json`，不要替换其他依赖。
 
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.0",
-    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.1.0"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.2",
+    "com.nexusframework.ecs": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.ECS#ecs-v0.1.0-pre.1",
+    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.1.2"
   }
 }
 ```
 
-GAS 2.1.0 的 `package.json` 精确依赖 Core 2.1.0。请同时固定这两个标签；不要假定其它 Core 版本兼容。
-
-## 依赖与要求
+## 2.1.0 历史依赖与示例
 
 | 项 | 要求 |
 |---|---|

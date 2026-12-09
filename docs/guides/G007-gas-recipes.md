@@ -10,7 +10,7 @@
 | [可到期、可按 Tag 驱散的堆叠效果](#effect-recipes) | 已完成 | 未发布工作区：[T008](../tests/T008-developer-guides.md)验证自然到期；[T009](../tests/T009-gas-effect-dispel-tags.md)验证驱散及其他来源保留。 |
 | [用发布数据驱动视图](#presentation-recipe) | 正在进行 | 按 `TryGetAttribute` / `GASAttributeChangedEvent` 核对；未进行场景交互验收。 |
 
-**前置条件：** 已完成 [G003 的 HP 示例](G003-gas-quickstart.md#最小闭环按-space-扣-25-hp)，使用同一未发布工作区的 Core、ECS 和 GAS。这里在 `ExampleGasArchitecture.OnInit()` 的程序配置上扩展；代码块标明放置位置，不使用已发布 GAS `2.1.0` 的服务 API，也不需要 Luban。
+**前置条件：** 已完成 [G003 的 HP 示例](G003-gas-quickstart.md#最小闭环按-space-扣-25-hp)，使用G001 中配套的 Core `2.1.2`、ECS `0.1.0-pre.1` 与 GAS `2.1.2`。这里在 `ExampleGasArchitecture.OnInit()` 的程序配置上扩展；代码块标明放置位置，不使用已发布 GAS `2.1.0` 的服务 API，也不需要 Luban。
 
 <a id="timeline-recipe"></a>
 

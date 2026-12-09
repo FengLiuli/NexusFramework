@@ -1,9 +1,16 @@
 # Changelog
 
-最后编辑版本：2.1.1
+最后编辑版本：2.1.2
 
 本文件记录 `com.nexusframework.core` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
+
+## [2.1.2] - 2026-12-09
+
+**2.1 系列补丁，不保证 API 兼容。** 升级前查阅[安装与迁移指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.2/docs/guides/G001-install-and-release.md#升级项目)。
+
+- 载体按类型分域；更新服务装配、ID/MMC 契约及批次与快照入口。
+- 保留 2.1.1 的载体恢复保护，并适配分域句柄回收。
 
 ## [2.1.1] - 2026-12-06
 

@@ -1,8 +1,10 @@
 # G002 NexusFramework Core 使用指南
 
+本指南适用于发布标签 `core-v2.1.2`；不要混用旧版示例。
+
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.1.2
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
@@ -18,7 +20,7 @@
 
 | 你使用的版本 | 怎样阅读本文 |
 |---|---|
-| 当前未发布工作区 | 下文示例和行为以当前源码为准，不根据 `package.json` 中仍为 `2.1.0` 的版本号判断 API。 |
+| Core `2.1.2` | 下文示例与 `core-v2.1.2` 的公开 API 对应。 |
 | 独立 Core `2.1.1`，或和 GAS `2.1.0` 搭配的 Core `2.1.0` | 从 [G006 发布版 Core](G006-released-packages.md#released-core)进入，按其中标出的共享章节和差异查阅。发布包使用 `IIdService`，不使用工作区的 `IIDService` 和生命周期协调接口。 |
 | 从 `2.0.0` 升级 | 先读 [2.0.0 → 2.1.0 迁移说明](../implementations/I002-core-service-composition.md#api-迁移与-core-示例)：旧的专用管理器 getter、指定数字 ID 的 Carrier 创建方式等不能沿用。 |
 

@@ -1,6 +1,6 @@
 # NexusFramework 开发者手册
 
-最后编辑版本：未发布
+最后编辑版本：2.1.2
 
 本手册写给**在自己的 Unity 项目中依赖 NF 的开发者**。从安装、跑通第一条业务流程，到选择 API、组合功能和排查失败，都以宿主项目需要做的事为主。仓库的 Demo 和测试可用作参考，但不随 UPM 子包安装。
 
@@ -8,13 +8,13 @@
 
 | 我正在做什么 | 接入路线 |
 |---|---|
-| 新项目采用已发布的 Git 包 | [G001 固定发布标签](guides/G001-install-and-release.md#install) → [G006 发布版手册](guides/G006-released-packages.md)。Core 单装用 `core-v2.1.1`；GAS `2.1.0` 配 Core `2.1.0`，不装 NF.ECS。 |
+| 新项目采用已发布的 Git 包 | [G001 固定发布标签](guides/G001-install-and-release.md#install) ：Core 单装用 `core-v2.1.2`；GAS `2.1.2` 另需 Core `2.1.2` 与 ECS `0.1.0-pre.1`；旧版见 [G006](guides/G006-released-packages.md)。 |
 | 跟随源码，只用架构、消息、通用数据和存档 | [G001 本地安装](guides/G001-install-and-release.md#本地开发包) → [G002 Core](guides/G002-core-quickstart.md)。 |
 | 跟随源码，用 Unity Entities 实现通用对象和帧快照 | [G001 本地安装](guides/G001-install-and-release.md#本地开发包) → [G002 Core](guides/G002-core-quickstart.md) → [G005 ECS](guides/G005-ecs-snapshot.md)。不必安装 GAS。 |
 | 跟随源码，开发技能、战斗与表现 | [G001 本地安装](guides/G001-install-and-release.md#本地开发包) → [G003 GAS](guides/G003-gas-quickstart.md) → [G007 战斗配方](guides/G007-gas-recipes.md)。GAS 已装配 ECS，不要再建第二套帧驱动。 |
 | 用表格维护 GAS 配置 | 对应版本的 GAS 主流程跑通后，进入 [G004 Luban](guides/G004-luban-workflow.md)。只用 C# 配置可以跳过。 |
 
-**不要混用 API。** G002、G003、G005 和 G007 以当前工作区为准，其中 ECS 与生产 GAS 的帧 API 尚未发布。目录中的版本号不等于 API 相同；遇到 `IIdService` / `IIDService` 或 `CreateGASCarrier` / `RequestCreateGASCarrier` 的差异，先查宿主的包来源和锁文件。
+**不要混用 API。** G002、G003、G005 和 G007 覆盖 2.1.2 的 Core、ECS 与 GAS 帧 API。目录中的版本号不等于 API 相同；遇到 `IIdService` / `IIDService` 或 `CreateGASCarrier` / `RequestCreateGASCarrier` 的差异，先查宿主的包来源和锁文件。
 
 ## 按功能查用法
 

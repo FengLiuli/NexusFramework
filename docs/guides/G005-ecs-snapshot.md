@@ -1,8 +1,10 @@
 # G005 ECS 接入：批次写入与快照读取
 
+本指南适用于发布标签 `ecs-v0.1.0-pre.1`；不要混用旧版示例。
+
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.1.2
 
 | 内容 | 状态 | 确认版本与依据 |
 |---|---|---|
@@ -15,7 +17,7 @@
 
 ## 适用版本与前置条件
 
-本文针对**同一未发布工作区**中的 Core + NF.ECS。ECS 包清单标记为 `0.1.0-pre.1`，并不表示已有可替换本地工作区的正式发布包。虽然清单中的 Core 依赖写为 `2.1.1`，仍须使用与 ECS 同一工作区的 Core 源码，不要混用发布标签。已有独立宿主证据使用 Windows、Unity `2022.3.62f2c1`。纯托管架构的同步用法见 [Core 指南](G002-core-quickstart.md)。
+本文对应 ECS `0.1.0-pre.1` 与 Core `2.1.2`。安装见 [G001](G001-install-and-release.md#install)。已有独立宿主证据使用 Windows、Unity `2022.3.62f2c1`。纯托管架构的同步用法见 [Core 指南](G002-core-quickstart.md)。
 
 按 [G001 本地开发包](G001-install-and-release.md#本地开发包)只安装 `com.nexusframework.core` 和 `com.nexusframework.ecs`；不用安装 GAS 或配置表生成器。Entities 等依赖由 [ECS 包清单](../../Assets/NexusFramework.ECS/package.json)声明。若业务脚本属于自定义 `.asmdef`，显式引用程序集 `NexusFramework` 和 `NexusFramework.ECS`；下例不使用 `Unity.Entities` API。ECS 的 World 由宿主架构管理，不会替换 Unity 默认 World，也不需要你手动挂载系统或释放实体。
 

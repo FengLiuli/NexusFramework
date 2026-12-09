@@ -1,14 +1,15 @@
 {
   "name": "com.nexusframework.gas",
-  "version": "2.1.0",
+  "version": "2.1.2",
   "displayName": "NexusFramework GAS",
   "description": "ECS-driven Gameplay Ability System built on NexusFramework Core.",
   "unity": "2022.3",
   "unityRelease": "0f1",
   "keywords": ["gas", "gameplay-ability-system", "ecs", "dots"],
   "dependencies": {
-    "com.nexusframework.core": "2.1.1",
-    "com.nexusframework.ecs": "0.1.0-pre.1"
+    "com.nexusframework.core": "2.1.2",
+    "com.nexusframework.ecs": "0.1.0-pre.1",
+    "com.unity.modules.animation": "1.0.0"
   },
   "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/main/Assets/NexusFramework.GAS/README.md",
   "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/main/Assets/NexusFramework.GAS/CHANGELOG.md"

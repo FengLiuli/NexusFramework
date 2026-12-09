@@ -1,9 +1,16 @@
 # Changelog
 
-最后编辑版本：2.1.0
+最后编辑版本：2.1.2
 
 本文件记录 `com.nexusframework.gas` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
+
+## [2.1.2] - 2026-12-09
+
+**2.1 系列补丁，不保证 API 兼容。** 升级前查阅[安装与迁移指南](https://github.com/FengLiuli/NexusFramework/blob/gas-v2.1.2/docs/guides/G001-install-and-release.md#升级项目)。
+
+- 战斗执行迁移到独立 ECS 包，改为宿主驱动帧、提交请求及发布后读取。
+- 新增按标签驱散效果；依赖 Core `2.1.2` 与 ECS `0.1.0-pre.1`。
 
 ## [2.1.0] - 2026-12-04
 

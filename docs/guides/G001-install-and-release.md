@@ -2,7 +2,7 @@
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.1.2
 
 适用读者：把 NF 作为依赖引入自己 Unity 项目的开发者。先确定安装组合，再使用**同一版本**的指南和源码示例。工作区包清单中的版本号可能与发布标签相同，但公共 API 不一定相同。
 
@@ -19,15 +19,31 @@
 | 架构、消息、存档和通用实体，不依赖 Unity Entities | Core | [G002](G002-core-quickstart.md)；默认 Base 后端同步写入，写完即可读。 |
 | 通用实体需要统一生产批次、逐项回执和帧快照，不需要战斗 | 同一开发工作区的 Core + ECS | [G005](G005-ecs-snapshot.md)；宿主显式开帧、提交、封口，下一帧发布。 |
 | 用当前开发版实现战斗、技能、效果、时间轴或 Cue | 同一开发工作区的 Core + ECS + GAS | [G003](G003-gas-quickstart.md)；`GASArchitecture` 已装配 ECS，不要再装配第二份后端或单独推进一次 ECS。 |
-| 使用已发布 Core，不采用工作区 API | `core-v2.1.1` | [G006 发布版 Core](G006-released-packages.md#released-core)；不装 ECS/GAS。 |
-| 使用已发布 GAS，不采用工作区 API | `core-v2.1.0` + `gas-v2.1.0` | [G006 发布版 GAS](G006-released-packages.md#released-gas)；由 Unity PlayerLoop 推进，不使用宿主自驱的快照流程。 |
+| 继续使用旧版 Core | `core-v2.1.1` | [G006 发布版 Core](G006-released-packages.md#released-core)；不装 ECS/GAS。 |
+| 继续使用旧版 GAS | `core-v2.1.0` + `gas-v2.1.0` | [G006 发布版 GAS](G006-released-packages.md#released-gas)；由 Unity PlayerLoop 推进，不使用宿主自驱的快照流程。 |
 | 要从表格生成 GAS 配置 | 所选 GAS 组合 + 宿主的 Luban Runtime 与脱离 Unity 的生成工具 | [G004](G004-luban-workflow.md)；只用 C# 注册配置时无需为此安装 Luban。 |
 
 包清单对 Core/GAS 声明的最低 Unity 是 `2022.3.0f1`，ECS 预览清单声明 `2022.3`；要复用仓库已有验收环境，使用 **Unity `2022.3.62f2c1`**。版本声明不是所有 Editor 小版本、操作系统或 Player/IL2CPP 平台的测试结果。Git 安装还需要 Unity 能调用 Git，并能访问仓库。
 
 ## Install
 
-### 固定 Git 发布标签
+### 2.1.2 固定 Git 发布标签
+
+2.1 系列补丁允许不兼容的底层重构，不能仅按补丁号判断兼容性。将对应条目合并到宿主 `Packages/manifest.json` 的 `dependencies`。Core 单装只保留第一项；Core + ECS 保留前两项；GAS 要求三项齐全。
+
+```json
+{
+  "dependencies": {
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.2",
+    "com.nexusframework.ecs": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.ECS#ecs-v0.1.0-pre.1",
+    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.1.2"
+  }
+}
+```
+
+现行示例见 [Core](G002-core-quickstart.md)、[ECS](G005-ecs-snapshot.md)和 [GAS](G003-gas-quickstart.md)。从旧版升级请先看[迁移表](G006-released-packages.md#move-to-snapshots)。
+
+### 旧版标签（仅维护既有项目）
 
 在宿主 `Packages/manifest.json` 的现有 `dependencies` 中合并对应项（不要替换整个依赖表）。只安装已发布 Core 时可选 `core-v2.1.1`，包含读档过程中句柄复用的修复，不改变 `2.1.0` 的存档格式和公共 API：
 
@@ -72,8 +88,8 @@
 }
 ```
 
-- ECS `0.1.0-pre.1` 依赖**同一工作区**的 Core 快照批次、生命周期协调接口及 Entities 相关依赖。不能用已发布的 Core `2.1.0` 或 `2.1.1` 替代，即使 UPM 初步解析通过。
-- 当前 GAS 清单依赖本地 Core 和本地 ECS；已发布 GAS 的依赖形状不同。三项一起从同一可重现的工作区来源安装，不把 `file:` 绝对路径当作团队分发方案。
+- ECS `0.1.0-pre.1` 依赖 Core `2.1.2` 的快照批次、生命周期协调接口及 Entities 相关依赖。不能用已发布的 Core `2.1.0` 或 `2.1.1` 替代，即使 UPM 初步解析通过。
+- 当前 GAS 清单依赖 Core 2.1.2 和 ECS 0.1.0-pre.1；旧版 GAS 2.1.0 的依赖形状不同。三项一起从同一可重现的工作区来源安装，不把 `file:` 绝对路径当作团队分发方案。
 - 如果直接打开 NF 仓库本身，三个模块在 `Assets/` 内，**不要再用 UPM 安装相同程序集**。仓库自带的 [EmberheartDemo 场景](../../Assets/Demo/Scenes/EmberheartDemo.unity)、测试、发布校验菜单和 `Tools/` 不随 Git 子包分发。验证游戏代码可从当前阶段明确标记的 EditMode 证据入手，不将 Demo 的画面或数值视为已验证。
 
 ## 第一次编译与冒烟检查
@@ -94,7 +110,7 @@
 
 1. 记录当前 Unity 版本、NF 标签或提交、包锁及基准验收结果，先备份有价值的存档和宿主 manifest。
 2. 从 `2.0.0` 到 `2.1.x` 先按[已发布迁移表](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.0/docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)调整装配、服务访问和 Carrier 创建；仅升级独立 Core `2.1.0 → 2.1.1` 时仍验证自有 Trait 的恢复逻辑。
-3. 从 `2.1.x` 转到工作区：Core ID 与数值相关改名见 [Core 迁移表](../designs/D015-core-service-composition.md#公开-api-迁移)；GAS 要更新创建、推进、次帧读取和请求完成检查，见 [G003](G003-gas-quickstart.md)。配置生成同样跟着宿主切换，不能复制旧版桥接文件后假定可运行。
+3. 从 `2.1.0`／`2.1.1` 升级到 `2.1.2`：Core ID 与数值相关改名见 [Core 迁移表](../designs/D015-core-service-composition.md#公开-api-迁移)；GAS 要更新创建、推进、次帧读取和请求完成检查，见 [G003](G003-gas-quickstart.md)。配置生成同样跟着宿主切换，不能复制旧版桥接文件后假定可运行。
 4. 重跑最小示例及自有回归：开关场景、重入 Play Mode、带存档键的 Trait 恢复（若使用）、关键战斗技能、持久状态迁移。保留原版本存档做对照，不把旧运行时句柄作为新存档 ID。
 
 ## 发布维护
@@ -103,4 +119,4 @@
 
 1. 以[发布设计](../designs/D013-package-release.md)确认包清单和精确依赖，将兼容性、版本、变更同步至对应的 `package.json`、README、CHANGELOG 和使用指南。过渡 API 区块通过 `Tools > NexusFramework > Regenerate Transitional API Lists` 生成。
 2. 在仓库执行 `Tools > NexusFramework > Validate Packages` 检查元数据，再按[发布检查](../tests/T005-project-verification.md#release-checks)在干净宿主安装拟交付的组合、编译最小示例、验证生命周期和所需目标平台。文本校验不是安装或 Player 验收。
-3. 只对实际交付的现行包记录标签与验证结果。已发布 Core/GAS 分别使用 `core-v<version>` 和 `gas-v<version>`；本地 ECS 预览说明不等于已发布的 Git 安装承诺。菜单不创建或推送标签。
+3. 只对实际交付的现行包记录标签与验证结果。已发布 Core/GAS 分别使用 `core-v<version>` 和 `gas-v<version>`；ECS 预览使用 `ecs-v<version>`。菜单不创建或推送标签。

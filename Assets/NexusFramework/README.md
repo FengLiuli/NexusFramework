@@ -1,8 +1,8 @@
 # NexusFramework Core
 
-最后编辑版本：未发布
+最后编辑版本：2.1.2
 
-[开发者手册](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guide-index.md)区分已发布 Git 包与当前源码。下文保留 2.1.0 安装示例（与 GAS 2.1.0 搭配）；Core 单装可选已发布的 `core-v2.1.1`（修复载体恢复期间的句柄复用）；使用工作区源码时，从手册选择对应路线。
+**2.1.2 包含不兼容的 API 变更。** 现行示例与迁移见 [Core 指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.2/docs/guides/G002-core-quickstart.md)和[安装指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.2/docs/guides/G001-install-and-release.md)。
 
 **从 2.0.0 升级需迁移公共 API。** 参见 [2.1.0 变更日志](./CHANGELOG.md)及[迁移表](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.0/docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 
@@ -14,17 +14,17 @@
 
 在宿主工程的 `Packages/manifest.json` 中添加：
 
-键是 Core 的 UPM 包名。`?path=` 指向仓库里的 Core 包目录，`#core-v2.1.0` 固定发布标签；把这条依赖合并到现有 `dependencies` 中。
+键是 Core 的 UPM 包名。`?path=` 指向仓库里的 Core 包目录，`#core-v2.1.2` 固定发布标签；把这条依赖合并到现有 `dependencies` 中。
 
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.0"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.2"
   }
 }
 ```
 
-将 `#core-v2.1.0` 替换为目标版本 tag（命名规则：`core-v<version>`）。同一仓库的 GAS 包必须单独声明，UPM 不会根据 `?path=` 自动解析同仓库依赖。
+将 `#core-v2.1.2` 替换为目标版本 tag（命名规则：`core-v<version>`）。同一仓库的 GAS 包必须单独声明，UPM 不会根据 `?path=` 自动解析同仓库依赖。
 
 ## 依赖与要求
 
@@ -35,7 +35,7 @@
 
 ## 最小示例
 
-以下代码可直接放在宿主工程的普通脚本目录中编译。
+以下为 2.1.0 的历史示例；2.1.2 请使用上方固定版本的 Core 指南。
 
 ```csharp
 using NexusFramework;

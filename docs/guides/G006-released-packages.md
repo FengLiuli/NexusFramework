@@ -2,7 +2,7 @@
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：2.1.2
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
@@ -10,7 +10,9 @@
 | [发布版 GAS 接入与玩法入口](#released-gas) | 正在进行 | 按 `gas-v2.1.0` 源码核对；未重新运行发布包。 |
 | [从发布版迁移到快照宿主](#move-to-snapshots) | 正在进行 | 发布标签与当前工作区 API 对照；不等于存档迁移验收。 |
 
-## 安装和验证基线
+**本页主体为 Core 2.1.1／GAS 2.1.0 的旧 API 手册。** 2.1.2 的安装见 [G001](G001-install-and-release.md#install)，升级见[迁移表](#move-to-snapshots)。
+
+## 旧版安装和验证基线
 
 本页适用 **Core 单装 `2.1.1`** 或 **Core `2.1.0` + GAS `2.1.0`**。依照 [G001](G001-install-and-release.md#install) 固定 `manifest.json` 的 Git 标签，提交宿主 `packages-lock.json`。Core 使用 `NexusFramework` 程序集；GAS 再引用 `NexusFramework.GAS`，若直接使用 `Entity` 则也引用 `Unity.Entities`。**不要安装 NF.ECS**，也不要在宿主里调用 `TryBeginFrame` / `EndFrame`。两个发布包组合与当前源码不是同一套 API。
 
@@ -54,11 +56,11 @@
 
 <a id="move-to-snapshots"></a>
 
-## 从发布版迁移到工作区快照
+## 从旧版迁移到 2.1.2 快照
 
 | 原用法 | 改法与验收信号 |
 |---|---|
-| 以版本号选程序集；`IIdService` 或 `CarrierMmc` | 改装同一份工作区的包，按 [Core 迁移表](../designs/D015-core-service-composition.md#公开-api-迁移)替换契约，确认独立宿主编译、类型登记和存档键解析。 |
+| 以版本号选程序集；`IIdService` 或 `CarrierMmc` | 改装 G001 中配套的 2.1.2 标签，按 [Core 迁移表](../designs/D015-core-service-composition.md#公开-api-迁移)替换契约，确认独立宿主编译、类型登记和存档键解析。 |
 | `CreateGASCarrier` 立即拿 ID | `RegisterType` → `RequestCreateGASCarrier` → 两项创建/启用均成功 → 发布后才读属性；已知载体也可 `RequestEnableGASCarrier`。 |
 | 自动 PlayerLoop，等待若干 `FixedUpdate` | 一个宿主驱动 `TryBeginFrame` / `EndFrame(elapsedSeconds)`；下一次成功开帧后观察回执与快照，不校验画面帧数。 |
 | `AbilityService`、`EffectService`、`AttributeService` | 改用 [G003 请求和发布读取](G003-gas-quickstart.md#接入自己的工程)；当前值读 `TryGetAttribute`，基础值的玩法调整用瞬时效果，不沿用旧写入接口。 |
