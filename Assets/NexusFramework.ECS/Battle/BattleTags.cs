@@ -42,6 +42,35 @@ namespace NexusFramework.GAS.ECS
             return query.IsEmptyIgnoreFilter ? null : manager.GetComponentObject<Context>(query.GetSingletonEntity());
         }
 
+        internal static bool EvaluateRequirement(EntityManager manager, Entity target, in TagRequirementData requirement,
+            Context context, in SingletonGameplayTagMap legacyMap)
+        {
+            // 仅未安装生产上下文的宿主使用旧 Map 和 ASC 缓冲。
+            if (context == null) return legacyMap.AscEvaluateTagRequirement(manager, target, requirement);
+
+            if (requirement.all.IsCreated)
+                foreach (var code in requirement.all)
+                    if (!context.Has(manager, target, code)) return false;
+
+            if (requirement.any.IsCreated && requirement.any.Length > 0)
+            {
+                var matched = false;
+                foreach (var code in requirement.any)
+                {
+                    if (!context.Has(manager, target, code)) continue;
+                    matched = true;
+                    break;
+                }
+                if (!matched) return false;
+            }
+
+            if (requirement.none.IsCreated)
+                foreach (var code in requirement.none)
+                    if (context.Has(manager, target, code)) return false;
+
+            return true;
+        }
+
         internal sealed class Context : IComponentData
         {
             private readonly ECSTagService _tags;
