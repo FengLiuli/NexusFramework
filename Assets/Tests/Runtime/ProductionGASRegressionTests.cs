@@ -440,6 +440,110 @@ namespace NexusFramework.GAS.Tests.Runtime
             Assert.That(ReadAttribute(host, actor, Health), Is.EqualTo(InitialHealth + (matchAll ? 0f : 5f)));
         }
 
+        public enum EffectTagCondition
+        {
+            Application,
+            Immunity,
+            Ongoing
+        }
+
+        [Test, Combinatorial]
+        public void EffectTagConditionUsesTargetTags(
+            [Values] EffectTagCondition condition,
+            [Values("Matches", "MissingAll", "MissingAny", "HitsNone", "MatchesInSameFrame")] string scenario)
+        {
+            using var host = new Host(initialMana: 30f, useTimeline: false);
+            var actor = CreateActor(host);
+            var source = SpawnActor(host);
+            const string mark = "test.gas.dispel.mark.poison", element = "test.gas.dispel.element";
+            var operations = new List<CarrierOperation>();
+            var sameFrame = scenario == "MatchesInSameFrame";
+            var matches = sameFrame || scenario == "Matches";
+            // 施法者持有相反的条件结果，避免误把 Source 当成 Target 也能通过。
+            if (matches)
+                operations.Add(CarrierOperation.AddTag(source, "test.gas.dispel.protected.boss"));
+            else
+            {
+                operations.Add(CarrierOperation.AddTag(source, mark));
+                operations.Add(CarrierOperation.AddTag(source, element));
+            }
+            if (scenario != "MissingAll") operations.Add(CarrierOperation.AddTag(actor, mark));
+            if (scenario != "MissingAny") operations.Add(CarrierOperation.AddTag(actor, element));
+            if (scenario == "HitsNone")
+                operations.Add(CarrierOperation.AddTag(actor, "test.gas.dispel.protected.boss"));
+            var setup = RequireQueued(host.GetService<ICarrierService>().Submit(operations.ToArray()));
+            if (sameFrame)
+                Assert.That(host.GetService<ITagService>().HasExactTag(actor, mark), Is.False);
+            else
+                Advance(host);
+
+            var config = host.GetModel<ConfigModel>();
+            var all = new[] { MarkParent };
+            var any = new[] { CooldownTagCode, Element };
+            var none = new[] { Protected };
+            GameplayEffectComponentConfig filter = condition switch
+            {
+                EffectTagCondition.Application => new ConfApplicationRequiredTags { all = all, any = any, none = none },
+                EffectTagCondition.Immunity => new ConfEffectImmunityTags { all = all, any = any, none = none },
+                _ => new ConfOngoingRequiredTags { all = all, any = any, none = none }
+            };
+            RegisterBuff(config, DamageEffect, Damage, new int[0], Removed);
+            config.RegisterEffect(DamageEffect, config.GetGameplayEffectConfig(DamageEffect).Append(filter).ToArray());
+
+            AssertSucceededAfterAdvance(host, host.RequestApplyEffect(DamageEffect, actor, source), actor);
+            Assert.That(setup.IsCompleted, Is.True);
+            Assert.That(setup.Results.Select(result => result.Status), Is.All.EqualTo(CarrierOperationStatus.Succeeded));
+            Advance(host);
+
+            var active = condition == EffectTagCondition.Immunity ? !matches : matches;
+            var manager = host.GetService<IAbilityWorldService>().EntityManager;
+            using var effects = manager.CreateEntityQuery(ComponentType.ReadOnly<CEffectInstance>(),
+                ComponentType.ReadOnly<CDuration>());
+            Assert.That(ReadAttribute(host, actor, Health), Is.EqualTo(InitialHealth + (active ? Damage : 0f)));
+            Assert.That(host.GetService<ITagService>().HasExactTag(actor, RemovedTag), Is.EqualTo(active));
+            // 持续条件不满足时，效果应保留为未激活，而非在施加阶段被拒绝。
+            Assert.That(effects.CalculateEntityCount(), Is.EqualTo(active || condition == EffectTagCondition.Ongoing ? 1 : 0));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ApplicationConditionChecksRemainingSources(bool removeLastSource)
+        {
+            using var host = new Host(initialMana: 30f, useTimeline: false);
+            var actor = CreateActor(host);
+            var config = host.GetModel<ConfigModel>();
+            var carriers = host.GetService<ICarrierService>();
+            var tags = host.GetService<ITagService>();
+            const string mark = "test.gas.dispel.mark.poison";
+            const int grant = 22;
+            config.RegisterEffect(grant, new GameplayEffectComponentConfig[]
+            {
+                new ConfDuration { duration = -1, timeUnit = TimeUnit.Frame },
+                new ConfEffectGrantedTags { tags = new[] { MarkChild } }
+            });
+            config.RegisterEffect(DamageEffect, Subtract(Health, Damage)
+                .Append(new ConfApplicationRequiredTags { all = new[] { MarkParent } }).ToArray());
+
+            AssertSucceededAfterAdvance(host, carriers.Submit(new[] { CarrierOperation.AddTag(actor, mark) }), actor);
+            AssertSucceededAfterAdvance(host, host.RequestApplyEffect(grant, actor), actor);
+            AssertSucceededAfterAdvance(host, carriers.Submit(new[] { CarrierOperation.RemoveTag(actor, mark) }), actor);
+            Assert.That(tags.HasExactTag(actor, mark), Is.True);
+
+            if (removeLastSource)
+            {
+                var manager = host.GetService<IAbilityWorldService>().EntityManager;
+                using var effects = manager.CreateEntityQuery(ComponentType.ReadOnly<CEffectInstance>(),
+                    ComponentType.ReadOnly<CEffectGrantedTags>());
+                manager.AddComponent<WipDeactivateEffect>(effects.GetSingletonEntity());
+                Advance(host);
+                Assert.That(tags.HasExactTag(actor, mark), Is.False);
+            }
+
+            AssertSucceededAfterAdvance(host, host.RequestApplyEffect(DamageEffect, actor), actor);
+            Advance(host);
+            Assert.That(ReadAttribute(host, actor, Health), Is.EqualTo(InitialHealth - (removeLastSource ? 0f : Damage)));
+        }
+
         private static void RegisterBuff(ConfigModel config, int code, float magnitude, int[] assetTags, params int[] grantedTags) =>
             config.RegisterEffect(code, new GameplayEffectComponentConfig[]
             {

@@ -15,14 +15,16 @@ namespace NexusFramework.GAS.ECS
             state.RequireForUpdate<CEffectInstance>();
             state.RequireForUpdate<CEffectInUsage>();
             state.RequireForUpdate<CDuration>();
-            state.RequireForUpdate<SingletonGameplayTagMap>();
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            var ecb = new EntityCommandBuffer(Allocator.Temp);
-            var tagMap = SystemAPI.GetSingleton<SingletonGameplayTagMap>();
-            
+            var context = BattleTags.GetFor(state.EntityManager);
+            SingletonGameplayTagMap tagMap = default;
+            if (context == null && !SystemAPI.TryGetSingleton<SingletonGameplayTagMap>(out tagMap)) return;
+
+            using var ecb = new EntityCommandBuffer(Allocator.Temp);
+
             foreach (var (_,_,_, inUsage, ge) in
                      SystemAPI.Query<
                          RefRO<CEffectInstance>,
@@ -38,7 +40,7 @@ namespace NexusFramework.GAS.ECS
                 {
                     var requirement = state.EntityManager.GetComponentData<COngoingRequiredTags>(ge).requirement;
 
-                    if (tagMap.AscEvaluateTagRequirement(state.EntityManager, asc, requirement))
+                    if (BattleTags.EvaluateRequirement(state.EntityManager, asc, requirement, context, tagMap))
                     {
                         // 分配到激活阶段 Activate Effect
                         ecb.AddComponent<WipActivateEffect>(ge);
@@ -60,7 +62,6 @@ namespace NexusFramework.GAS.ECS
             }
 
             ecb.Playback(state.EntityManager);
-            ecb.Dispose();
         }
 
         [BurstCompile]

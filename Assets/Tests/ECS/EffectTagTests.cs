@@ -136,6 +136,28 @@ namespace NexusFramework.GAS.Tests.ECS
                 "GE 激活后应授予临时标签 10 到目标");
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void OngoingRequirementUsesLegacyTagHierarchyWithoutBattleContext(bool hasChildTag)
+        {
+            const int effectCode = 15;
+            _arch.GetModel<ConfigModel>().RegisterEffect(effectCode, new GameplayEffectComponentConfig[]
+            {
+                new ConfDuration { duration = -1, timeUnit = TimeUnit.Frame },
+                new ConfOngoingRequiredTags { all = new[] { 0 } }
+            });
+            var target = _arch.CreateGASCarrier("TestUnit");
+            var entity = _arch.GetModel<GASEntityMapModel>().GetGASEntity(target);
+            if (hasChildTag) AddFixedTag(entity, tagCode: 10);
+
+            _effectService.ApplyEffect(effectCode, target, target);
+            TickWorld(3);
+
+            var effects = _em.GetBuffer<BGameplayEffect>(entity);
+            Assert.That(effects.Length, Is.EqualTo(1));
+            Assert.That(_em.GetComponentData<CDuration>(effects[0].GameplayEffect).active, Is.EqualTo(hasChildTag));
+        }
+
         [Test]
         public void DispelUsesLegacyTagHierarchyWithoutBattleContext()
         {

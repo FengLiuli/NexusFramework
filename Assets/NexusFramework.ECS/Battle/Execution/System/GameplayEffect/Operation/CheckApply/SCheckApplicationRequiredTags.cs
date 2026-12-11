@@ -12,18 +12,19 @@ namespace NexusFramework.GAS.ECS
         [BurstCompile]
         public void OnCreate(ref SystemState state)
         {
-            state.RequireForUpdate<SingletonGameplayTagMap>();
             state.RequireForUpdate<CEffectInstance>();
             state.RequireForUpdate<CApplicationRequiredTags>();
             state.RequireForUpdate<CEffectInUsage>();
             state.RequireForUpdate<WipCheckApplyEffect>();
         }
 
-        [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            var ecb = new EntityCommandBuffer(Allocator.Temp);
-            var tagMap = SystemAPI.GetSingleton<SingletonGameplayTagMap>();
+            var context = BattleTags.GetFor(state.EntityManager);
+            SingletonGameplayTagMap tagMap = default;
+            if (context == null && !SystemAPI.TryGetSingleton<SingletonGameplayTagMap>(out tagMap)) return;
+
+            using var ecb = new EntityCommandBuffer(Allocator.Temp);
 
             foreach (var (_, _, inUsage, ge) in
                      SystemAPI.Query<
@@ -35,13 +36,12 @@ namespace NexusFramework.GAS.ECS
                 var asc = inUsage.ValueRO.Target;
                 var requirement = state.EntityManager.GetComponentData<CApplicationRequiredTags>(ge).requirement;
 
-                if (tagMap.AscEvaluateTagRequirement(state.EntityManager, asc, requirement)) continue;
+                if (BattleTags.EvaluateRequirement(state.EntityManager, asc, requirement, context, tagMap)) continue;
                 ecb.RemoveComponent<CEffectInstance>(ge);
                 ecb.AddComponent<CEffectDestroy>(ge);
             }
 
             ecb.Playback(state.EntityManager);
-            ecb.Dispose();
         }
 
         [BurstCompile]
