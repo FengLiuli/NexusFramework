@@ -62,13 +62,32 @@ namespace NexusFramework.Config
         public DataPackRegisterResult RegisterDataPack(IDataPackEntry entry, IDataPackDataSource source = null)
         {
             if (mRegistering) return Reject(DataPackDiagnosticCode.RegistrationInProgress, "Data pack registration cannot be re-entered.");
-            var lifecycle = Architecture as IArchitectureLifecycleCoordinator;
-            if (!Initialized || Architecture?.State != ArchitectureState.Initialized || lifecycle?.IsClosing == true)
+            var owner = Architecture;
+            if (!Initialized || owner?.State != ArchitectureState.Initialized)
+                return Reject(DataPackDiagnosticCode.NotInitialized, "The table model is not ready for registration.");
+            var defaultOwner = GetDefaultLifecycleOwner(owner);
+            var legacy = defaultOwner == null ? owner as IArchitectureLifecycleCoordinator : null;
+            if (defaultOwner?.IsClosing ?? legacy?.IsClosing ?? false)
                 return Reject(DataPackDiagnosticCode.NotInitialized, "The table model is not ready for registration.");
             if (entry == null) return Reject(DataPackDiagnosticCode.InvalidEntry, "The data pack declaration is missing.");
 
-            // 数据源和解码器是外部回调；禁止其在逐表提交之前同步暂停或关闭宿主。
-            using var protection = lifecycle?.ProtectExecution();
+            // 默认宿主持有整包执行边界；自定义宿主保持原有协调派发。
+            if (defaultOwner != null)
+                return defaultOwner.RunExtensionExecution(() => RegisterDataPackCore(entry, source));
+            using (legacy?.ProtectExecution()) return RegisterDataPackCore(entry, source);
+        }
+
+        private static Architecture GetDefaultLifecycleOwner(IArchitecture owner)
+        {
+            if (owner is not NexusFramework.Architecture architecture) return null;
+            var methods = architecture.GetType().GetInterfaceMap(typeof(IArchitectureLifecycleCoordinator)).TargetMethods;
+            foreach (var method in methods)
+                if (method.DeclaringType != typeof(Architecture)) return null;
+            return architecture;
+        }
+
+        private DataPackRegisterResult RegisterDataPackCore(IDataPackEntry entry, IDataPackDataSource source)
+        {
             mRegistering = true;
             try
             {

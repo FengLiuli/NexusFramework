@@ -320,6 +320,117 @@ namespace NexusFramework.Config.Tests
             Assert.That(Model.GetTable<ItemRow>(ItemTable), Is.Null);
         }
 
+        [TestCase("declaration", false)]
+        [TestCase("load", false)]
+        [TestCase("load", true)]
+        [TestCase("decode", false)]
+        [TestCase("decode", true)]
+        public void DeferredShutdownFinishesTheEntireRegistration(string phase, bool failCallback)
+        {
+            Register("core", 0, ItemTable, sItems, Rows(Item(ItemKey, 12)));
+            var model = Model;
+            var reader = model.GetTable<ItemRow>(ItemTable);
+            var nested = Entry("com.nested", 2, Table(ItemTable));
+            ShutdownRequest request = null;
+            DataPackRegisterResult duringCallback = null;
+            DataPackRegisterResult duringCompletion = null;
+            var pendingInCallback = false;
+            var pendingInNextTable = false;
+            var rowDuringCallback = 0;
+            var rowInNextTable = 0;
+            var countDuringCompletion = -1;
+
+            void RequestClose()
+            {
+                request = mArchitecture.RequestShutdown(() =>
+                {
+                    countDuringCompletion = reader.Count;
+                    duringCompletion = model.RegisterDataPack(nested);
+                });
+                pendingInCallback = !request.IsCompleted && model.Initialized;
+                rowDuringCallback = reader.Get(ItemKey)?.StackLimit ?? -1;
+                duringCallback = model.RegisterDataPack(nested);
+                if (failCallback) throw new FormatException("Fixture failure after requesting shutdown.");
+            }
+
+            var effectBinding = DataPackRowBinding.Create(sEffectColumns, row =>
+            {
+                pendingInNextTable = request is { IsCompleted: false } && model.Initialized;
+                rowInNextTable = reader.Get(ItemKey)?.StackLimit ?? -1;
+                return EffectRow.Deserialize(row);
+            });
+            // 已登记表沿用原绑定；把解码回调挂到新表，并用后继表观察跨表边界。
+            const string probeTable = "tbprobe";
+            var probeBinding = DataPackRowBinding.Create(sItemColumns, row =>
+            {
+                if (phase == "decode") RequestClose();
+                return ItemRow.Deserialize(row);
+            });
+            var entry = new ProbeEntry(Entry("com.patch", 1, Table(probeTable, probeBinding), Table(ItemTable),
+                Table(EffectTable, effectBinding)), phase == "declaration" ? (Action)RequestClose : null);
+            var source = new ProbeSource((_, name) =>
+            {
+                if (name == probeTable)
+                {
+                    if (phase == "load") RequestClose();
+                    return Rows(Item("com.patch:item.probe", 1));
+                }
+                return name == ItemTable ? Rows(Item(ItemKey, 24)) : Rows(Effect("com.patch:effect.probe", ItemKey, 3));
+            });
+
+            var result = model.RegisterDataPack(entry, source);
+
+            Assert.That(request, Is.Not.Null);
+            Assert.That(request.State, Is.EqualTo(ShutdownRequestState.Queued));
+            Assert.That(request.Success, Is.True, request.Error?.ToString());
+            Assert.That(pendingInCallback, Is.True);
+            Assert.That(rowDuringCallback, Is.EqualTo(12));
+            AssertRejected(duringCallback, DataPackDiagnosticCode.RegistrationInProgress);
+            Assert.That(pendingInNextTable, Is.True);
+            Assert.That(rowInNextTable, Is.EqualTo(24));
+            Assert.That(source.Loads, Is.EqualTo(3));
+            Assert.That(result.Accepted, Is.True);
+            Assert.That(result.Tables.Select(table => table.Status), Is.EqualTo(new[]
+            {
+                failCallback ? DataPackTableStatus.Failed : DataPackTableStatus.Created,
+                DataPackTableStatus.Merged, DataPackTableStatus.Created
+            }));
+            if (failCallback)
+                Assert.That(result.Tables[0].Diagnostic.Code, Is.EqualTo(phase == "load"
+                    ? DataPackDiagnosticCode.LoadFailed : DataPackDiagnosticCode.DecodeFailed));
+            Assert.That(countDuringCompletion, Is.Zero);
+            AssertRejected(duringCompletion, DataPackDiagnosticCode.NotInitialized);
+            Assert.That(mArchitecture.State, Is.EqualTo(ArchitectureState.Shutdown));
+            Assert.That(model.GetTable<ItemRow>(probeTable), Is.Null);
+            AssertRejected(model.RegisterDataPack(nested, source), DataPackDiagnosticCode.NotInitialized);
+            Assert.That(source.Loads, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void CustomLifecycleCoordinatorKeepsItsOwnClosingCheckAndExecutionScope()
+        {
+            using var host = new CustomLifecycleHost();
+            host.Initialize();
+            var model = host.GetModel<TableModel>();
+            var entry = Entry("core", 0, Table(ItemTable, sItems));
+            var depthInLoad = 0;
+            var source = new ProbeSource((_, _) =>
+            {
+                depthInLoad = host.ExecutionDepth;
+                return Rows(Item(ItemKey, 12));
+            });
+
+            host.Closing = true;
+            AssertRejected(model.RegisterDataPack(entry, source), DataPackDiagnosticCode.NotInitialized);
+            Assert.That(source.Loads, Is.Zero);
+
+            host.Closing = false;
+            var result = model.RegisterDataPack(entry, source);
+            Assert.That(result.Tables.Single().Status, Is.EqualTo(DataPackTableStatus.Created));
+            Assert.That(depthInLoad, Is.EqualTo(1));
+            Assert.That(host.ExecutionDepth, Is.Zero);
+        }
+
         [Test]
         public void AStringNodeWithNullValueCannotReplaceAnExistingRow()
         {
@@ -387,6 +498,24 @@ namespace NexusFramework.Config.Tests
         private static JSONObject Effect(string key, string itemKey, int damage) =>
             new() { ["ID"] = key, ["is_void"] = false, ["item_key"] = itemKey, ["damage"] = damage };
 
+        private sealed class ProbeEntry : IDataPackEntry
+        {
+            private readonly DataPackEntry mEntry;
+            private readonly Action mReadPackId;
+
+            internal ProbeEntry(DataPackEntry entry, Action readPackId) => (mEntry, mReadPackId) = (entry, readPackId);
+            public DataPackId PackId
+            {
+                get
+                {
+                    mReadPackId?.Invoke();
+                    return mEntry.PackId;
+                }
+            }
+            public int Priority => mEntry.Priority;
+            public IReadOnlyList<DataPackTableDeclaration> Tables => mEntry.Tables;
+        }
+
         private sealed class InvalidPackEntry : IDataPackEntry
         {
             public DataPackId PackId => default;
@@ -433,10 +562,30 @@ namespace NexusFramework.Config.Tests
                 return mLoad(packId, dataName);
             }
         }
+        private sealed class CustomLifecycleHost : ConfigTestArchitecture, IArchitectureLifecycleCoordinator
+        {
+            internal CustomLifecycleHost() : base(null) { }
+            internal bool Closing { get; set; }
+            internal int ExecutionDepth { get; private set; }
+
+            bool IArchitectureLifecycleCoordinator.IsClosing => Closing;
+            IDisposable IArchitectureLifecycleCoordinator.ProtectExecution()
+            {
+                ExecutionDepth++;
+                return new ExecutionScope(this);
+            }
+
+            private sealed class ExecutionScope : IDisposable
+            {
+                private readonly CustomLifecycleHost mHost;
+                internal ExecutionScope(CustomLifecycleHost host) => mHost = host;
+                public void Dispose() => mHost.ExecutionDepth--;
+            }
+        }
     }
 
     // 两类来源共用按 Core 真实生命周期初始化的测试宿主。
-    internal sealed class ConfigTestArchitecture : Architecture
+    internal class ConfigTestArchitecture : Architecture
     {
         private readonly TableModel mModel;
         internal ConfigTestArchitecture(IDataPackDataSource source, TableModel model = null) => mModel = model ?? new TableModel(source);
