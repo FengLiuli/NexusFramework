@@ -119,7 +119,7 @@ if (session != null)
 3. 组件按登记顺序 `Init`，然后才执行架构 `OnInit()`、`OnInitialized()`，标记 `Initialized` 并发 `ArchitectureAfterInitEvent`。依赖声明**不排序**；跨组件启动逻辑放在架构 `OnInit`，依赖其成果的准备放在 `OnInitialized`。直接构造的宿主可在 `Initialize` 前监听 `ArchitectureBeforeInitEvent`；工厂是在 `AfterInit` 之后登记实例，不要在该事件里通过工厂找正在启动的本实例。
 4. 组件 `Init` 抛错时，自行清理该组件已取得的资源；框架只逆序清理成功初始化的组件。架构钩子取得实例外资源后可用 `OnStartupRollback(Action)` 追加失败时的补偿（后进先出，仅启动失败运行）；正常关闭另在 `OnShutdown` 收尾。直接启动会抛错，失败的架构不能重新初始化；工厂只在回滚成功时归还失败创建占用的 ID。
 5. `Pause()` 和 `Resume()` 先广播 `ArchitectureBeforePauseEvent` / `ArchitectureBeforeResumeEvent`，再改状态并执行 `OnPause` / `OnResume`。它们不是 Unity 的暂停，也不会替调用方阻止 Core Command、Query 或默认 Carrier 写入；宿主用 `State` 控制输入、驱动及调用时机。
-6. 正常关闭：`ArchitectureBeforeShutdownEvent` → `Shutting` → 扩展预清理 → `OnShutdown()` → 组件按登记顺序 `Deinit` → 解除归属、清空监听器和组件、撤销 ID 域写权限。`ArchitectureAfterShutdownEvent` 在监听器清空后才发送；要收尾请用 **Before**，或在关闭成功后由宿主显式处理。正常关闭失败会聚合错误并进入 `ShutdownFailed`；工厂不会归还这类实例的 ID。关闭时清库不等同于逐个 `DestroyCarrier`，不要期待每个实例都发销毁事件。
+6. 正常关闭：`ArchitectureBeforeShutdownEvent` → `Shutting` → 扩展预清理 → `OnShutdown()` → 组件按登记顺序 `Deinit` → 解绑、清空事件总线及组件、撤销 ID 域写权限 → `Shutdown` → 向清理时仍有效的订阅派发 `ArchitectureAfterShutdownEvent`。**Before** 用于依赖组件的收尾，**After** 仅通知关闭成功；工厂在通知返回后移除实例并回收 ID。关闭失败会聚合错误并进入 `ShutdownFailed`，不发 After、不回收工厂 ID。关闭时清库不等同于逐个 `DestroyCarrier`，不要期待每个实例都发销毁事件。
 
 **替换默认实现。** 不调用 `RegisterCoreDefaults()`，而是逐项显式登记你选择的实现及其依赖。默认组合为 `IIDService` → `IDService`（需 `IIDModel` → `IDModel`），`ICarrierService` → `BaseCarrierService`（需 `ICarrierModel` → `BaseCarrierModel`、`IIDService`、`ITagService` 和 `IMMCUtility`），`ITagService` → `BaseTagService`（需 `ITagModel` → `BaseTagModel`、`IIDService` 和 `ICarrierService`），`IMMCUtility` → `MMCUtility`。这些 Model 是配套内部数据所有者，不是业务层绕过服务修改存储的入口。
 

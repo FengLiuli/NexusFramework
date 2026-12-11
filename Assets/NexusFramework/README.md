@@ -144,7 +144,7 @@ public sealed class GameBootstrap : MonoBehaviour
 - Carrier 实例是 `int` 句柄，只在所属架构内有效，`0` 表示无效；不同架构的 id 可以重复。
 - Carrier 类型键是命名空间化字符串（如 `core:player`）；Tag 是点分层字符串（如 `entity.player`）。
 - `ICarrierService` 和 `ITagService` 是普通服务契约，通过 `GetService<T>()` 获取。
-- `ArchitectureAfterShutdownEvent` 在监听器清理之后发送，实际不可观测；需要收尾逻辑时使用 `ArchitectureBeforeShutdownEvent`。
+- `ArchitectureAfterShutdownEvent` 仅在正常关闭成功后通知仍有效的订阅。此时组件已解绑，依赖组件的收尾请使用 `ArchitectureBeforeShutdownEvent`。
 
 ## 文档与链接
 

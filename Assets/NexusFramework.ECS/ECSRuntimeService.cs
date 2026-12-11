@@ -15,7 +15,8 @@ namespace NexusFramework.ECS
         });
 
         private World mWorld;
-        private IArchitectureLifecycleCoordinator mLifecycle;
+        private Architecture mOwner;
+        private IArchitectureLifecycleCoordinator mLegacyLifecycle;
         private int mOwnerThread;
         private bool mStopping;
         private bool mEvaluatingAttributes;
@@ -38,10 +39,12 @@ namespace NexusFramework.ECS
         internal T RunAttributePhase<T>(Func<T> execute)
         {
             if (!CanMutate) throw new InvalidOperationException("Attribute evaluation cannot be reentered.");
-            using var protection = mLifecycle.ProtectExecution();
-            mEvaluatingAttributes = true;
-            try { return execute(); }
-            finally { mEvaluatingAttributes = false; }
+            return RunExecution(() =>
+            {
+                mEvaluatingAttributes = true;
+                try { return execute(); }
+                finally { mEvaluatingAttributes = false; }
+            });
         }
 
         internal EntityManager Entities => CanAccess
@@ -50,7 +53,7 @@ namespace NexusFramework.ECS
 
         internal void ValidateComposition(IArchitecture owner)
         {
-            if (owner is not IArchitectureLifecycleCoordinator ||
+            if (owner is not (NexusFramework.Architecture or IArchitectureLifecycleCoordinator) ||
                 !ReferenceEquals(owner.GetService<ECSRuntimeService>(), this) ||
                 owner.GetService<ICarrierService>() is not ECSCarrierService carriers ||
                 owner.GetService<ITagService>() is not ECSTagService tags ||
@@ -62,12 +65,15 @@ namespace NexusFramework.ECS
         protected override void OnInit()
         {
             ValidateComposition(Architecture);
-            var lifecycle = (IArchitectureLifecycleCoordinator)Architecture;
-            if (!lifecycle.IsInitializing(this) || mWorld != null)
+            var owner = GetDefaultLifecycleOwner(Architecture);
+            var legacy = owner == null ? (IArchitectureLifecycleCoordinator)Architecture : null;
+            if (mWorld != null || !(owner?.IsInitializing(this) ?? legacy.IsInitializing(this)))
                 throw new InvalidOperationException("The ECS runtime must be initialized by its architecture.");
-            lifecycle.RegisterShutdownPreparation(PrepareShutdown);
+            if (owner != null) owner.RegisterComponentShutdownPreparation(this, PrepareShutdown);
+            else legacy.RegisterShutdownPreparation(PrepareShutdown);
             mOwnerThread = Thread.CurrentThread.ManagedThreadId;
-            mLifecycle = lifecycle;
+            mOwner = owner;
+            mLegacyLifecycle = legacy;
             mWorld = new World($"NexusFramework ECS ({Architecture.ArchitectureId})");
         }
 
@@ -77,8 +83,42 @@ namespace NexusFramework.ECS
             mStage = FrameStage.Closed;
             mCandidate = null;
             mEvents = null;
-            using (mLifecycle.ProtectNotification()) CompleteUnpublished(CarrierOperationStatus.Cancelled);
+            RunNotification(() => CompleteUnpublished(CarrierOperationStatus.Cancelled));
         }
+
+        #region 架构生命周期接入
+
+        internal bool ClosingRequested => mOwner?.IsClosing ?? mLegacyLifecycle?.IsClosing ?? false;
+        private bool IsLifecycleTransitioning => mOwner?.IsTransitioning ?? mLegacyLifecycle.IsLifecycleTransitioning;
+
+        private T RunExecution<T>(Func<T> execute)
+        {
+            if (mOwner != null) return mOwner.RunExtensionExecution(execute);
+            using (mLegacyLifecycle.ProtectExecution()) return execute();
+        }
+
+        private void RunExecution(Action execute)
+        {
+            if (mOwner != null) mOwner.RunExtensionExecution(execute);
+            else using (mLegacyLifecycle.ProtectExecution()) execute();
+        }
+
+        private void RunNotification(Action notify)
+        {
+            if (mOwner != null) mOwner.RunExtensionNotification(notify);
+            else using (mLegacyLifecycle.ProtectNotification()) notify();
+        }
+
+        internal void PublishFrameEvent<T>(T e) where T : struct
+        {
+            CheckOwnerThread();
+            if (mStage != FrameStage.Dispatching)
+                throw new InvalidOperationException("Frame events can only be sent during publication.");
+            if (mOwner != null) mOwner.PublishExtensionEvent(e);
+            else mLegacyLifecycle.SendProtectedEvent(e);
+        }
+
+        #endregion
 
         internal void DeferRelease(string domain, int id, IdDomainAccess access) => mRetiredIds.Enqueue((domain, id, access));
 
@@ -100,16 +140,30 @@ namespace NexusFramework.ECS
             RequireDeinitializing(this);
             var world = mWorld;
             mWorld = null;
-            mLifecycle = null;
+            mOwner = null;
+            mLegacyLifecycle = null;
             mRetiredIds.Clear();
             mPublished = CarrierSnapshot.Empty;
             try { ShutdownExtension(); }
             finally { if (world is { IsCreated: true }) world.Dispose(); }
         }
 
+        private static Architecture GetDefaultLifecycleOwner(IArchitecture owner)
+        {
+            if (owner is not Architecture architecture) return null;
+            // 显式重实现协调接口的派生宿主仍使用原有接口派发。
+            var methods = architecture.GetType().GetInterfaceMap(typeof(IArchitectureLifecycleCoordinator)).TargetMethods;
+            foreach (var method in methods)
+                if (method.DeclaringType != typeof(Architecture)) return null;
+            return architecture;
+        }
+
         internal static void RequireDeinitializing(IService service)
         {
-            if (service.Architecture is not IArchitectureLifecycleCoordinator lifecycle || !lifecycle.IsDeinitializing(service))
+            var owner = service.Architecture;
+            var architecture = GetDefaultLifecycleOwner(owner);
+            if (!(architecture != null ? architecture.IsDeinitializing(service) :
+                owner is IArchitectureLifecycleCoordinator legacy && legacy.IsDeinitializing(service)))
                 throw new InvalidOperationException("The ECS service must be deinitialized by its architecture.");
         }
     }

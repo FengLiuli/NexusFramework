@@ -1,0 +1,12 @@
+[
+  {
+    "ID": "core:item.tonic",
+    "is_void": false,
+    "stack_limit": 12
+  },
+  {
+    "ID": "core:item.bandage",
+    "is_void": false,
+    "stack_limit": 6
+  }
+]

@@ -1,0 +1,7 @@
+{
+    "name": "NexusFramework.Config",
+    "rootNamespace": "NexusFramework.Config",
+    "references": ["NexusFramework", "Luban.Runtime"],
+    "autoReferenced": false,
+    "noEngineReferences": false
+}

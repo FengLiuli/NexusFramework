@@ -1,0 +1,12 @@
+[
+  {
+    "ID": "core:item.tonic",
+    "is_void": false,
+    "stack_limit": 24
+  },
+  {
+    "ID": "com.nexus.resources:item.elixir",
+    "is_void": false,
+    "stack_limit": 8
+  }
+]

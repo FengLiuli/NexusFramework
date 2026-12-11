@@ -1,0 +1,12 @@
+{
+    "name": "NexusFramework.Config.Addressables",
+    "rootNamespace": "NexusFramework.Config",
+    "references": ["NexusFramework.Config", "Luban.Runtime", "Unity.Addressables", "Unity.ResourceManager"],
+    "autoReferenced": false,
+    "defineConstraints": ["NF_CONFIG_ADDRESSABLES"],
+    "versionDefines": [{
+        "name": "com.unity.addressables",
+        "expression": "[1.22.3,2.0.0)",
+        "define": "NF_CONFIG_ADDRESSABLES"
+    }]
+}

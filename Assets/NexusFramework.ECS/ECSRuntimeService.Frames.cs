@@ -26,7 +26,6 @@ namespace NexusFramework.ECS
 
         private ECSCarrierService Carriers => (ECSCarrierService)Architecture.GetService<ICarrierService>();
         private ECSTagService Tags => (ECSTagService)Architecture.GetService<ITagService>();
-        internal bool ClosingRequested => mLifecycle?.IsClosing == true;
 
         internal CarrierSnapshot Published
         {
@@ -42,33 +41,38 @@ namespace NexusFramework.ECS
         public bool TryBeginFrame()
         {
             CheckOwnerThread();
-            if (!CanAccess || mCopying || mLifecycle.IsLifecycleTransitioning || Architecture.State != ArchitectureState.Initialized ||
+            if (!CanAccess || mCopying || IsLifecycleTransitioning || Architecture.State != ArchitectureState.Initialized ||
                 mStage is not (FrameStage.Dormant or FrameStage.Between)) return false;
 
-            if (mCandidate != null)
-            {
-                using (mLifecycle.ProtectNotification())
-                {
-                    mStage = FrameStage.Dispatching;
-                    mPublished = mCandidate;
-                    mCandidate = null;
-                    var delivered = mSealed;
-                    mSealed = null;
-                    foreach (var submission in delivered) submission.Completion.Complete(submission.Results);
-                    foreach (var evt in mEvents) Dispatch(evt);
-                    mEvents = null;
-                    mExtension?.Publish();
-                    if (!ClosingRequested)
-                        try { ReleaseRetiredIds(); }
-                        catch (Exception error) { FailPublication(error); }
-                    if (mStage != FrameStage.Faulted) mStage = FrameStage.Between;
-                }
-            }
+            if (mCandidate != null) RunNotification(PublishCandidate);
 
             if (mStage is FrameStage.Closed or FrameStage.Faulted || ClosingRequested ||
                 Architecture.State != ArchitectureState.Initialized) return false;
             mStage = FrameStage.Open;
             return true;
+        }
+
+        private void PublishCandidate()
+        {
+            mStage = FrameStage.Dispatching;
+            mPublished = mCandidate;
+            mCandidate = null;
+            var delivered = mSealed;
+            mSealed = null;
+            foreach (var submission in delivered) submission.Completion.Complete(submission.Results);
+            foreach (var evt in mEvents) Dispatch(evt);
+            mEvents = null;
+            try { mExtension?.Publish(); }
+            catch (Exception error)
+            {
+                // 已发布的快照和回执不回滚；未发布工作不得留在无法推进的帧里。
+                if (!ClosingRequested) FailPublication(error);
+                throw;
+            }
+            if (!ClosingRequested)
+                try { ReleaseRetiredIds(); }
+                catch (Exception error) { FailPublication(error); }
+            if (mStage != FrameStage.Faulted) mStage = FrameStage.Between;
         }
 
         public void EndFrame() => EndFrame(0f);
@@ -81,7 +85,7 @@ namespace NexusFramework.ECS
             if (!CanAccess || mCopying || mStage != FrameStage.Open || Architecture.State != ArchitectureState.Initialized)
                 throw new InvalidOperationException("There is no open ECS frame to end.");
 
-            using (mLifecycle.ProtectExecution())
+            RunExecution(() =>
             {
                 mStage = FrameStage.Executing;
                 mSealed = mCollected;
@@ -96,9 +100,9 @@ namespace NexusFramework.ECS
                 }
                 catch (Exception error)
                 {
-                    using (mLifecycle.ProtectNotification()) FailPublication(error);
+                    RunNotification(() => FailPublication(error));
                 }
-            }
+            });
         }
 
         private void RuntimeProjection(long frame, HashSet<int> dirty)
@@ -125,7 +129,7 @@ namespace NexusFramework.ECS
         {
             CheckOwnerThread();
             if (operations == null || !CanSubmit()) return CarrierBatchResult.Rejected;
-            using (mLifecycle.ProtectExecution())
+            return RunExecution(() =>
             {
                 var carrier = Carriers;
                 var root = mPublished;
@@ -145,7 +149,7 @@ namespace NexusFramework.ECS
                 if (!CanSubmit()) return CarrierBatchResult.Rejected;
 
                 return QueueSubmission(input);
-            }
+            });
         }
 
         private CarrierBatchResult QueueSubmission(Operation[] input)
@@ -162,13 +166,13 @@ namespace NexusFramework.ECS
             switch (evt.Kind)
             {
                 case SnapshotEventKind.Destroyed:
-                    mLifecycle.SendProtectedEvent(new CarrierDestroyedEvent { Carrier = evt.CarrierId });
+                    PublishFrameEvent(new CarrierDestroyedEvent { Carrier = evt.CarrierId });
                     break;
                 case SnapshotEventKind.TagAdded:
-                    mLifecycle.SendProtectedEvent(new CarrierTagAddedEvent { Carrier = evt.CarrierId, Key = evt.Key });
+                    PublishFrameEvent(new CarrierTagAddedEvent { Carrier = evt.CarrierId, Key = evt.Key });
                     break;
                 case SnapshotEventKind.TagRemoved:
-                    mLifecycle.SendProtectedEvent(new CarrierTagRemovedEvent { Carrier = evt.CarrierId, Key = evt.Key });
+                    PublishFrameEvent(new CarrierTagRemovedEvent { Carrier = evt.CarrierId, Key = evt.Key });
                     break;
             }
         }

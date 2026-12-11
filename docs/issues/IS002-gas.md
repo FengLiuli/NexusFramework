@@ -11,6 +11,7 @@
 | [Demo 与属性绑定订阅类型不一致](#事件订阅与转发不一致) | 未开始 | `43649f9`，静态对照订阅和转发类型。 |
 | [Demo 技能参数与输出不一致](#demo-技能参数与输出不一致) | 未开始 | 2.1.0 已观察；P002 未发布工作区再次复现，根因未定位。 |
 | [默认配置和编辑辅助占位](#默认配置与编辑辅助) | 未开始 | `43649f9`，已核对对应返回值或 TODO。 |
+| [GAS 缺少自有空表与官方 Config 接入](#gas-config-onboarding) | 未开始 | 未发布工作区：已有 Demo 专用表和旧导出菜单，尚无从空工程创建 GAS 空表并由 NF.Config 统一注册的官方入口。 |
 | [效果附加条件与免疫 Cue](#附加施加条件与免疫-cue) | 未开始 | `43649f9`，已核对系统注册；是否交付增强能力未排期。 |
 | [工作区快照的按 Tag 驱散失效](#snapshot-dispel) | 已完成 | 未发布工作区：[I006 修复](../implementations/I006-gas-effect-dispel-tags.md) · [T009 复测](../tests/T009-gas-effect-dispel-tags.md)。 |
 | [工作区效果施加、免疫与持续条件仍用旧 Tag 查询](#snapshot-effect-tag-conditions) | 未开始 | 源码已定位；不随驱散修复关闭。 |
@@ -41,6 +42,16 @@
 ## 默认配置与编辑辅助
 
 默认 [JsonConfigLoader](../../Assets/NexusFramework.GAS/Config/JsonConfigLoader.cs) 只提供部分能力，不能通用导入 Ability、Effect、Cue 或 MMC。可用 [GAS 接入指南](../guides/G003-gas-quickstart.md) 的编程式配置，或按 [Luban 指南](../guides/G004-luban-workflow.md) 使用生成的桥接。另有 [CueHelper](../../Assets/NexusFramework.GAS/ECS/Cue/CueHelper.cs) 类型 Code/参数查找占位、[GeneralGasChoiceHelper.AttrSets](../../Assets/NexusFramework.GAS/Config/GeneralGasChoiceHelper.cs#L31) 返回空列表，不能将这些返回值当作配置不存在的依据。
+
+<a id="gas-config-onboarding"></a>
+
+## GAS 缺少自有空表与官方 Config 接入
+
+**范围：** 当前未发布工作区中新项目的 GAS 表格接入。已有 [Demo 表工程](../../Assets/Demo/Table/luban.conf) 和 [旧 Editor 导出入口](../../Assets/NexusFramework.GAS/Editor/GASSettingAsset.cs)，但它们依赖现成项目表和旧脚本；[R003](../requirements/R003-luban-config-loader-helper-methods.md)／[R004](../requirements/R004-runtime-asc-creation-from-luban.md) 也尚缺真实表到玩法的完整证据。现在从一个空业务目录开始，仍不能直接用官方入口创建 GAS 样板空表、生成配置并通过 NF.Config 启动角色。
+
+**期望交付：** GAS 自己维护不含 Demo 数据的空表、表头和类型；Unity Editor 提供创建、校验和生成入口。创建仅补缺失文件，不覆盖现有表，且创建空表不依赖 Python；校验和生成复用 [Config 工具](../../Tools/ConfigDataPacks/config_data_packs.py)，不再新增加载链。正式表由 NF.Config 注册和合并，GAS 提供官方映射，将合并结果装配为属性集、ASC 等战斗定义；保留纯 C# 注册路径。首个可验收表集、GAS 程序集依赖方式以及旧加载链的兼容期仍待确定；剩余 Tag、技能、效果、时间轴、Cue 和 MMC 不能因首例通过就记为完成。
+
+**验收边界：** 空表工程能生成；填入真实属性和 ASC 后能创建并发布角色，按包覆盖能改变实际读到的属性，缺关键引用时有定位诊断。仅生成文件或得到 Carrier ID 不算通过。暂可沿用 [编程式配置](../guides/G003-gas-quickstart.md#接入自己的工程) 或 [现有 Luban 桥接](../guides/G004-luban-workflow.md#生成-unity-桥接)；旧工具的具体问题仍归 [IS003](IS003-luban.md)，不重复登记。
 
 ## 附加施加条件与免疫 Cue
 

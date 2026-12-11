@@ -29,6 +29,8 @@ namespace NexusFramework.DataCarrier
         private Dictionary<int, BaseCarrierModel.TypePartition> partitions => model.Partitions;
         private Dictionary<int, BaseCarrierModel.TypePartition> routes => model.Routes;
         private Dictionary<string, ICarrierIndex> indexesByTable => model.IndexesByTable;
+        // 注册表变更时丢弃缓存，不修改正在锁外派发的快照。
+        private ICarrierIndex[] destroyIndexSnapshot;
         private readonly object lockObject = new();
         private IIDService ids;
         private IdDomainAccess typeAccess;
@@ -92,6 +94,7 @@ namespace NexusFramework.DataCarrier
                 partitions.Clear();
                 pendingReleases.Clear();
                 indexesByTable.Clear();
+                destroyIndexSnapshot = null;
                 model = null;
                 mmc = null;
             }
@@ -106,12 +109,19 @@ namespace NexusFramework.DataCarrier
 
         public CarrierBatchResult Submit(IReadOnlyList<CarrierOperation> operations)
         {
+            var owner = Architecture;
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(owner, out var scope)) return CarrierBatchResult.Rejected;
+            using var execution = scope;
             var frozen = CarrierOperation.Freeze(operations);
             if (frozen == null || frozen.Any(operation => operation != null && !Supports(operation.Kind)) ||
-                !TryDeferReleases()) return CarrierBatchResult.Rejected;
+                owner is Architecture { CanAcceptCoreWork: false } || !TryDeferReleases()) return CarrierBatchResult.Rejected;
             try
             {
-                return CarrierBatchExecutor.Execute(frozen, CreateCarrier, AddTrait, ModifyValue, TagService.AddTag, DestroyCarrier);
+                // 已受理的步骤不再走公开入口的受理检查。
+                var tags = TagService;
+                Func<int, string, bool> addTag = tags is BaseTagService baseTags ? baseTags.AddTagInExecution : tags.AddTag;
+                return CarrierBatchExecutor.Execute(frozen, CreateCarrierInExecution, AddTraitInExecution,
+                    ModifyValueInExecution, addTag, DestroyCarrierInExecution);
             }
             finally { ResumeReleases(); }
         }
@@ -157,6 +167,12 @@ namespace NexusFramework.DataCarrier
 
         public int RegisterType(string typeName)
         {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return 0;
+            using (scope) return RegisterTypeInExecution(typeName);
+        }
+
+        private int RegisterTypeInExecution(string typeName)
+        {
             lock (lockObject)
             {
                 if (disposed || !IdKey.TryParse(typeName, false, out var key)) return 0;
@@ -198,6 +214,12 @@ namespace NexusFramework.DataCarrier
 
         public int CreateCarrier(int typeId)
         {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return 0;
+            using (scope) return CreateCarrierInExecution(typeId);
+        }
+
+        private int CreateCarrierInExecution(int typeId)
+        {
             if (typeId == 0)
             {
                 Debug.LogError("Cannot create carrier with Invalid type");
@@ -233,11 +255,23 @@ namespace NexusFramework.DataCarrier
 
         public int CreateCarrier(string typeName)
         {
-            var typeId = RegisterType(typeName);
-            return typeId == 0 ? 0 : CreateCarrier(typeId);
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return 0;
+            using (scope) return CreateCarrierInExecution(typeName);
+        }
+
+        private int CreateCarrierInExecution(string typeName)
+        {
+            var typeId = RegisterTypeInExecution(typeName);
+            return typeId == 0 ? 0 : CreateCarrierInExecution(typeId);
         }
 
         public bool DestroyCarrier(int carrierId)
+        {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return false;
+            using (scope) return DestroyCarrierInExecution(carrierId);
+        }
+
+        private bool DestroyCarrierInExecution(int carrierId)
         {
             if (carrierId <= 0 || canDestroy?.Invoke(carrierId) == false)
                 return false;
@@ -256,7 +290,9 @@ namespace NexusFramework.DataCarrier
                     DestroyTrait(pair.Value);
                 }
 
-                indexSnapshot = indexesByTable.Count == 0 ? Array.Empty<ICarrierIndex>() : indexesByTable.Values.ToArray();
+                indexSnapshot = destroyIndexSnapshot ??= indexesByTable.Count == 0
+                    ? Array.Empty<ICarrierIndex>()
+                    : indexesByTable.Values.ToArray();
             }
 
             // 锁外协调其他服务；通知完成前不允许复用旧句柄。
@@ -271,7 +307,8 @@ namespace NexusFramework.DataCarrier
                 }
             }
             TagService.OnCarrierDestroyed(carrierId);
-            Architecture.SendEvent(new CarrierDestroyedEvent { Carrier = carrierId });
+            var notification = new CarrierDestroyedEvent { Carrier = carrierId };
+            NexusFramework.Architecture.SendAcceptedCoreNotification(Architecture, notification);
             lock (lockObject)
             {
                 if (!clean || disposed) return true;
@@ -325,6 +362,12 @@ namespace NexusFramework.DataCarrier
 
         public bool AddTrait(int carrierId, Type traitType, string serializedData = null)
         {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return false;
+            using (scope) return AddTraitInExecution(carrierId, traitType, serializedData);
+        }
+
+        private bool AddTraitInExecution(int carrierId, Type traitType, string serializedData)
+        {
             if (traitType == null || traitType.IsAbstract || !typeof(IDataTrait).IsAssignableFrom(traitType)) return false;
             lock (lockObject)
             {
@@ -365,6 +408,12 @@ namespace NexusFramework.DataCarrier
 
         public bool ModifyValue(int carrierId, Type traitType, string valueKey, IReadOnlyList<CarrierModifier> modifiers)
         {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return false;
+            using (scope) return ModifyValueInExecution(carrierId, traitType, valueKey, modifiers);
+        }
+
+        private bool ModifyValueInExecution(int carrierId, Type traitType, string valueKey, IReadOnlyList<CarrierModifier> modifiers)
+        {
             lock (lockObject)
             {
                 var trait = GetNumericTrait(carrierId, traitType);
@@ -391,6 +440,8 @@ namespace NexusFramework.DataCarrier
 
         public bool RemoveTrait<T>(int carrierId) where T : class, IDataTrait
         {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return false;
+            using var execution = scope;
             lock (lockObject)
             {
                 var traitType = typeof(T);
@@ -514,6 +565,7 @@ namespace NexusFramework.DataCarrier
                 }
 
                 indexesByTable[index.Name] = index;
+                destroyIndexSnapshot = null;
             }
 
             if (index is ICarrierIndexOwner owned) owned.SetOwner(this);
@@ -523,7 +575,9 @@ namespace NexusFramework.DataCarrier
         {
             lock (lockObject)
             {
-                return model != null && indexesByTable.Remove(name);
+                if (model == null || !indexesByTable.Remove(name)) return false;
+                destroyIndexSnapshot = null;
+                return true;
             }
         }
 
@@ -583,6 +637,8 @@ namespace NexusFramework.DataCarrier
 
         public int DeserializeCarrier(string json)
         {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return 0;
+            using var execution = scope;
             try
             {
                 // Trait 回调可能销毁正在恢复的实例，恢复结束前不能重新分配其句柄。
@@ -613,14 +669,14 @@ namespace NexusFramework.DataCarrier
                 return 0;
             }
 
-            var typeId = RegisterType(carrierData.typeKey);
+            var typeId = RegisterTypeInExecution(carrierData.typeKey);
             if (typeId == 0)
             {
                 Debug.LogWarning($"[Carrier] Unknown typeKey '{carrierData.typeKey}'.");
                 return 0;
             }
 
-            var carrierId = CreateCarrier(typeId);
+            var carrierId = CreateCarrierInExecution(typeId);
             if (carrierId <= 0)
                 return 0;
 
@@ -690,7 +746,10 @@ namespace NexusFramework.DataCarrier
 
             // 锁外恢复 Tag。反序列化路径不广播 TagAdded。
             if (carrierData.tags is { Length: > 0 })
-                TagService?.RestoreTags(carrierId, carrierData.tags);
+            {
+                if (TagService is BaseTagService baseTags) baseTags.RestoreTagsInExecution(carrierId, carrierData.tags);
+                else TagService?.RestoreTags(carrierId, carrierData.tags);
+            }
 
             return carrierId;
         }

@@ -1,0 +1,6 @@
+<module name="">
+    <table name="Tbconfigresourcesprobe" value="ItemRow" readSchemaFromFile="true"
+           mode="map" index="ID" input="items.xlsx" />
+    <table name="Tbconfigeffectdefinitions" value="EffectRow" readSchemaFromFile="true"
+           mode="map" index="ID" input="effects.xlsx" />
+</module>

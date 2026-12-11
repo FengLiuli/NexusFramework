@@ -175,26 +175,35 @@ namespace NexusFramework.DataCarrier
 
         public bool AddTag(int carrierId, string key)
         {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return false;
+            using (scope) return AddTagInExecution(carrierId, key);
+        }
+
+        internal bool AddTagInExecution(int carrierId, string key)
+        {
             if (AddTagInternal(carrierId, key, out var normalized) != AddOutcome.Added)
                 return false;
 
-            Architecture.SendEvent(new CarrierTagAddedEvent { Carrier = carrierId, Key = normalized });
+            SendWriteNotification(new CarrierTagAddedEvent { Carrier = carrierId, Key = normalized });
             return true;
         }
 
         public bool RemoveTag(int carrierId, string key)
         {
+            if (!NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope)) return false;
+            using var execution = scope;
             if (!RemoveTagInternal(carrierId, key, out var normalized))
                 return false;
 
-            Architecture.SendEvent(new CarrierTagRemovedEvent { Carrier = carrierId, Key = normalized });
+            SendWriteNotification(new CarrierTagRemovedEvent { Carrier = carrierId, Key = normalized });
             return true;
         }
 
         public int AddTags(int carrierId, IEnumerable<string> keys)
         {
-            if (keys == null)
+            if (keys == null || !NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope))
                 return 0;
+            using var execution = scope;
 
             var added = new List<string>();
             foreach (var key in keys)
@@ -204,15 +213,16 @@ namespace NexusFramework.DataCarrier
             }
 
             foreach (var key in added)
-                Architecture.SendEvent(new CarrierTagAddedEvent { Carrier = carrierId, Key = key });
+                SendWriteNotification(new CarrierTagAddedEvent { Carrier = carrierId, Key = key });
 
             return added.Count;
         }
 
         public int RemoveTags(int carrierId, IEnumerable<string> keys)
         {
-            if (keys == null)
+            if (keys == null || !NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope))
                 return 0;
+            using var execution = scope;
 
             var removed = new List<string>();
             foreach (var key in keys)
@@ -224,16 +234,20 @@ namespace NexusFramework.DataCarrier
             }
 
             foreach (var key in removed)
-                Architecture.SendEvent(new CarrierTagRemovedEvent { Carrier = carrierId, Key = key });
+                SendWriteNotification(new CarrierTagRemovedEvent { Carrier = carrierId, Key = key });
 
             return removed.Count;
         }
 
         public int RestoreTags(int carrierId, IEnumerable<string> keys)
         {
-            if (keys == null)
+            if (keys == null || !NexusFramework.Architecture.TryEnterCoreExecution(Architecture, out var scope))
                 return 0;
+            using (scope) return RestoreTagsInExecution(carrierId, keys);
+        }
 
+        internal int RestoreTagsInExecution(int carrierId, IEnumerable<string> keys)
+        {
             var restored = 0;
             foreach (var key in keys)
                 if (AddTagInternal(carrierId, key, out _) != AddOutcome.Invalid)
@@ -241,6 +255,9 @@ namespace NexusFramework.DataCarrier
 
             return restored;
         }
+
+        private void SendWriteNotification<T>(T notification) where T : struct =>
+            NexusFramework.Architecture.SendAcceptedCoreNotification(Architecture, notification);
 
         #endregion
 

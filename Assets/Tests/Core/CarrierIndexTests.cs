@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Threading;
 using NexusFramework;
 using NexusFramework.DataCarrier;
 using NUnit.Framework;
@@ -175,6 +177,74 @@ namespace NexusFramework.Core.Tests
 
             Assert.That(oldOwner, Is.EqualTo(a));
             Assert.That(evictedValue, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void DestroyCarrier_IndexChangesAffectNestedAndLaterCallsOnly()
+        {
+            var outer = manager.CreateCarrier("Test");
+            var nested = manager.CreateCarrier("Test");
+            var later = manager.CreateCarrier("Test");
+            var calls = new List<(string Index, int Carrier)>();
+            var removed = false;
+            var nestedDestroyed = false;
+            manager.RegisterIndex(new CallbackIndex("first", id =>
+            {
+                calls.Add(("first", id));
+                if (id != outer) return;
+                removed = manager.UnregisterIndex("old");
+                manager.RegisterIndex(new CallbackIndex("new", c => calls.Add(("new", c))));
+                nestedDestroyed = manager.DestroyCarrier(nested);
+            }));
+            manager.RegisterIndex(new CallbackIndex("old", id => calls.Add(("old", id))));
+
+            Assert.That(manager.DestroyCarrier(outer), Is.True);
+            Assert.That(manager.DestroyCarrier(later), Is.True);
+
+            Assert.That(removed && nestedDestroyed, Is.True);
+            Assert.That(calls, Is.EqualTo(new[]
+            {
+                ("first", outer), ("first", nested), ("new", nested), ("old", outer),
+                ("first", later), ("new", later)
+            }));
+        }
+
+        [Test]
+        public void DestroyCarrier_RefreshesSnapshotAfterRegistrationAndUnregistration()
+        {
+            var lockField = typeof(BaseCarrierService).GetField("lockObject", BindingFlags.Instance | BindingFlags.NonPublic);
+            var indexLock = lockField.GetValue(manager);
+            var calls = 0;
+            var calledUnderLock = false;
+            Assert.That(manager.DestroyCarrier(manager.CreateCarrier("Test")), Is.True);
+
+            manager.RegisterIndex(new CallbackIndex("only", _ =>
+            {
+                calls++;
+                calledUnderLock = Monitor.IsEntered(indexLock);
+            }));
+            Assert.That(manager.DestroyCarrier(manager.CreateCarrier("Test")), Is.True);
+            Assert.That(calls, Is.EqualTo(1));
+            Assert.That(calledUnderLock, Is.False);
+
+            Assert.That(manager.UnregisterIndex("only"), Is.True);
+            Assert.That(manager.DestroyCarrier(manager.CreateCarrier("Test")), Is.True);
+            Assert.That(calls, Is.EqualTo(1));
+        }
+
+        private sealed class CallbackIndex : ICarrierIndex
+        {
+            private readonly Action<int> onRemoved;
+
+            public CallbackIndex(string name, Action<int> onRemoved)
+            {
+                Name = name;
+                this.onRemoved = onRemoved;
+            }
+
+            public string Name { get; }
+            public int EntryCount => 0;
+            public void OnCarrierRemoved(int carrier) => onRemoved(carrier);
         }
 
         [Test]

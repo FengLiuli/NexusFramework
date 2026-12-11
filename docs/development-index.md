@@ -4,7 +4,7 @@
 
 未发布工作区的服务分层、域授权和 Carrier 分域见 [D015](designs/D015-core-service-composition.md)、[I003](implementations/I003-core-service-composition-fix.md)及 [T006](tests/T006-core-service-composition-fix.md#m4-verification)。Core / GAS `2.1.0` 的历史实现仍见 [I002](implementations/I002-core-service-composition.md)。里程碑与接续范围见 [P002 修复计划](plans/P002-core-service-composition-fix.md)。交付、验证、已知问题和规划按正文区分。
 
-手册改写的范围与接入入口见 [I005](implementations/I005-developer-guides.md)，示例主流程实际执行记录见 [T008](tests/T008-developer-guides.md)。
+手册改写的范围与接入入口见 [I005](implementations/I005-developer-guides.md)，示例主流程实际执行记录见 [T008](tests/T008-developer-guides.md)。跨模块未交付、待验证与待裁决项见 [IS004 剩余工作](issues/IS004-development-backlog.md)；已知缺陷以各模块的原问题条目为准。
 
 ## NF.Core
 
@@ -41,15 +41,20 @@
 
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
-| Luban | CLI、`Luban.Agent`、`Luban.Mcp` | [R005 交付边界](requirements/R005-luban-ai-toolchain.md) · [桥接设计](designs/D012-luban-integration.md) · [工具入口](implementations/I001-current-source-entrypoints.md#config) · [经验与验证边界](tests/T005-project-verification.md#luban-checks) · [路径与样例问题](issues/IS003-luban.md) |
+| Luban | CLI、`Luban.Agent`、`Luban.Mcp`、`Luban.Runtime` | [R005 交付边界](requirements/R005-luban-ai-toolchain.md) · [桥接设计](designs/D012-luban-integration.md) · [工具入口](implementations/I001-current-source-entrypoints.md#config) · [运行时钉定](implementations/I007-luban-runtime-pin.md#nf-组件代码索引) · [经验与验证边界](tests/T005-project-verification.md#luban-checks) · [路径与样例问题](issues/IS003-luban.md) |
+
+## NF.Config
+
+| 功能模块 | 组件 | 现行文档 |
+|---|---|---|
+| 配置与数据包 | `TableModel`、`DataPackRowBinding`、`MemoryDataPackSource`、`ResourcesDataPackSource`、`FileDataPackSource`、`AddressablesDataPackSource` | [R006](requirements/R006-data-pack-config.md) · [D014](designs/D014-data-pack-and-item-storage.md#配置与数据包) · [表运行时](implementations/I008-config-memory-tables.md#nf-组件代码索引) · [Resources](implementations/I009-config-resources-tables.md#nf-组件代码索引) · [File](implementations/I012-config-file-source.md#nf-组件代码索引) · [Addressables](implementations/I014-config-addressables-source.md#nf-组件代码索引) · [正式生成与 Demo](implementations/I011-config-production-onboarding.md#nf-组件代码索引) · [跨领域接入](implementations/I010-config-cross-domain-tables.md#nf-组件代码索引) · [Player 与成本](tests/T016-config-player-probes.md) · [独立审查](implementations/reviews/IR001-config-delivery-review.md) · [全部阶段与证据](plans/P001-data-pack-delivery.md) |
 
 ## 规划扩展
 
-以下模块未定位到可交付实现，不列现行用法或通过结果。
+以下模块未定位到可交付实现，不列现行用法或交付通过结果。
 
 | 范围 | 需求、设计与计划 |
 |---|---|
-| NF.Config → 配置与数据包 | [R006](requirements/R006-data-pack-config.md) · [拟议接口](designs/D014-data-pack-and-item-storage.md#配置与数据包) · [历史审查](designs/reviews/DR001-data-pack-and-item-contracts.md) · [P001 交付计划](plans/P001-data-pack-delivery.md) |
 | 物品与存储 → 物品实例与容器 | [R007](requirements/R007-item-storage.md) · [拟议接口](designs/D014-data-pack-and-item-storage.md#物品与存储) · [历史审查](designs/reviews/DR001-data-pack-and-item-contracts.md#旧接口审查) |
 | Localization → 查找与回退 | [R009](requirements/R009-localization.md) |
 | LocalizationForConfig → 宽表适配 | [R010](requirements/R010-localization-for-config.md) |

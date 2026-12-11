@@ -885,6 +885,19 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
+        public void ShutdownBeforeInitialization_DoesNotPublishAfterShutdown()
+        {
+            using var architecture = new TestArchitecture();
+            var calls = 0;
+            architecture.RegisterEvent<ArchitectureAfterShutdownEvent>(_ => calls++);
+
+            architecture.Shutdown();
+
+            Assert.That(architecture.State, Is.EqualTo(ArchitectureState.Shutdown));
+            Assert.That(calls, Is.Zero);
+        }
+
+        [Test]
         public void ShutdownFailure_IsTerminal_AndDoesNotSkipOtherComponents()
         {
             var failure = new InvalidOperationException("Component cleanup failed.");
@@ -899,9 +912,12 @@ namespace NexusFramework.Core.Tests
                 }
             };
             architecture.Initialize();
+            var afterCalls = 0;
+            architecture.RegisterEvent<ArchitectureAfterShutdownEvent>(_ => afterCalls++);
 
             var error = Assert.Throws<AggregateException>(architecture.Shutdown);
 
+            Assert.That(afterCalls, Is.Zero);
             Assert.That(error.Flatten().InnerExceptions, Has.Member(failure));
             Assert.That(architecture.State, Is.EqualTo(ArchitectureState.ShutdownFailed));
             Assert.Throws<InvalidOperationException>(architecture.Initialize);
@@ -1047,15 +1063,38 @@ namespace NexusFramework.Core.Tests
             const byte id = 1;
             var reentries = new List<(ArchitectureState State, bool Removed, IArchitecture Instance, bool Occupied)>();
             var afterShutdownCalls = 0;
+            byte observedId = 0;
+            IArchitecture ownerAfter = null;
+            var removedListenerCalls = 0;
+            var lateListenerCalls = 0;
             var service = new TestService();
             var architecture = CreateFromFactory(a =>
             {
                 a.Assemble = target => target.RegisterService(service);
                 a.Stop = () => AttemptDestroy(a);
-                service.Stop = () => AttemptDestroy(a);
+                var removedListener = a.RegisterEvent<ArchitectureAfterShutdownEvent>(_ => removedListenerCalls++);
+                service.Stop = () =>
+                {
+                    AttemptDestroy(a);
+                    removedListener.UnRegister();
+                };
                 a.RegisterEvent<ArchitectureBeforeShutdownEvent>(_ => AttemptDestroy(a));
-                a.RegisterEvent<ArchitectureAfterShutdownEvent>(_ => afterShutdownCalls++);
+                a.RegisterEvent<ArchitectureAfterShutdownEvent>(e =>
+                {
+                    afterShutdownCalls++;
+                    observedId = e.ArchitectureId;
+                    ownerAfter = service.Architecture;
+                    AttemptDestroy(a);
+                });
+                a.RegisterEvent<ArchitectureAfterShutdownEvent>(_ =>
+                {
+                    a.RegisterEvent<ArchitectureAfterShutdownEvent>(_ => lateListenerCalls++);
+                    a.RegisterEvent<ProtectedTestEvent>(_ => lateListenerCalls++);
+                    throw new InvalidOperationException("After listener failed.");
+                });
             }, id);
+
+            LogAssert.Expect(LogType.Error, "Error handling event ArchitectureAfterShutdownEvent: After listener failed.");
 
             if (viaFactory) Assert.That(ArchitectureFactory.DestroyArchitecture(id), Is.True);
             else architecture.Shutdown();
@@ -1064,10 +1103,21 @@ namespace NexusFramework.Core.Tests
             {
                 (ArchitectureState.Initialized, false, architecture, true),
                 (ArchitectureState.Shutting, false, architecture, true),
-                (ArchitectureState.Shutting, false, architecture, true)
+                (ArchitectureState.Shutting, false, architecture, true),
+                (ArchitectureState.Shutdown, false, architecture, true)
             }));
-            Assert.That(afterShutdownCalls, Is.Zero);
+            Assert.That(afterShutdownCalls, Is.EqualTo(1));
+            Assert.That(removedListenerCalls, Is.Zero);
+            Assert.That(observedId, Is.EqualTo(id));
+            Assert.That(ownerAfter, Is.Null);
             Assert.That(architecture.State, Is.EqualTo(ArchitectureState.Shutdown));
+            // 直接检查事件总线；公开派发的终态门控会掩盖残留订阅。
+            var eventField = typeof(Architecture).GetField("mTypeEventService", BindingFlags.Instance | BindingFlags.NonPublic);
+            var eventService = (TypeEventService)eventField.GetValue(architecture);
+            eventService.Send(new ArchitectureAfterShutdownEvent { ArchitectureId = id });
+            eventService.Send(new ProtectedTestEvent());
+            Assert.That(afterShutdownCalls, Is.EqualTo(1));
+            Assert.That(lateListenerCalls, Is.Zero);
             if (!viaFactory)
             {
                 Assert.That(ArchitectureFactory.GetArchitecture(id), Is.SameAs(architecture));

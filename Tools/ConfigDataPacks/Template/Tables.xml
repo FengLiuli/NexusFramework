@@ -1,0 +1,4 @@
+<module name="">
+    <table name="Tbconfigdemoprobe" value="DemoItemRow" readSchemaFromFile="true"
+           mode="map" index="ID" input="items.xlsx" />
+</module>

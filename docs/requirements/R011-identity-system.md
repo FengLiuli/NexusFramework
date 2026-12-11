@@ -2,13 +2,14 @@
 
 ## 内容清单
 
-最后编辑版本：2.0.0
+最后编辑版本：未发布
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
 | 稳定键、运行时句柄与域隔离 | 已完成 | `43649f9`：Registry、KeyIndex、Allocator 和 CarrierManager 实现，及历史 EditMode 分项证据。 |
 | Carrier 与 Tag 持久化边界 | 已完成 | `43649f9`：旧数字存档拒绝、Trait 稳定引用恢复和 Tag 域隔离；不保证 IL2CPP。 |
-| 来源判重和完整性能验收 | 正在进行 | 来源语义待裁决；历史索引扇出测量有波动，未复测所有场景。 |
+| [重复注册契约](#重复注册契约) | 已完成 | `KeyIndex` 保留幂等映射；内容来源校验由加载入口负责。 |
+| 完整性能验收 | 正在进行 | Base Carrier 销毁索引快照单项见 [T020](../tests/T020-core-is001.md#销毁分配)；不代表全部历史性能场景均已复测。 |
 
 ## 范围
 
@@ -30,6 +31,8 @@
 
 载体存档不得用运行时实例 ID 作为身份。目标架构预先登记相同稳定键后，Trait 引用可恢复为新 ID；域或键缺失时须可诊断。仅含旧 ID 的存档拒绝，不靠数字猜测迁移。Core 层级 Tag 与 GAS Tag 挂载范围分离。实现细节见 [D010](../designs/D010-core-runtime.md)，历史分项与性能见 [T005](../tests/T005-project-verification.md#core-checks)。
 
-## 重复注册待裁决
+## 重复注册契约
 
-[历史 R011 的 RID14](https://github.com/FengLiuli/NexusFramework/blob/core-v2.0.0/docs/requirements/R011-identity-system.md#b-keyindex)要求按来源识别重复并告警。现行同键同 ID 幂等，不接收来源；拒绝不同映射冲突并不等于满足该要求。是否保留来源判重作为契约，见 [IS001](../issues/IS001-core.md#重复注册的来源判定)。历史设计见[旧 D005](https://github.com/FengLiuli/NexusFramework/blob/core-v2.0.0/docs/design/D005-carrier-index-registry.md)，现行源码入口见 [I001](../implementations/I001-current-source-entrypoints.md#core-carrier)。
+`KeyIndex.TryRegister` 只维护映射：同键同 ID 幂等成功；同键不同 ID 或同 ID 不同键拒绝且不覆盖。它不跟踪来源，也不为重复登记相同映射告警。需要来源判重、拒绝或告警的加载器，必须在提交映射前按自身业务规则处理。
+
+此约定替代[历史 RID14](https://github.com/FengLiuli/NexusFramework/blob/core-v2.0.0/docs/requirements/R011-identity-system.md#b-keyindex)对低层索引的来源判重要求。调用方核对见 [I019](../implementations/I019-key-index-registration-contract.md)。

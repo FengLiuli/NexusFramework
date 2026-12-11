@@ -1,0 +1,9 @@
+{
+  "target": "client",
+  "codeDir": "Generated",
+  "dataDir": "Resources/DataPacks",
+  "packs": [
+    { "id": "core", "priority": 0, "conf": "luban.conf" },
+    { "id": "com.nexus.resources", "priority": 10, "conf": "Overlay/luban.conf" }
+  ]
+}

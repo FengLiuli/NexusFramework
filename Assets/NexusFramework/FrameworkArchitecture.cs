@@ -156,6 +156,13 @@ namespace NexusFramework
             if (mEventListeners.TryGetValue(typeof(T), out var list)) SendListeners(e, list.ToArray());
         }
 
+        internal Action<T> Capture<T>() where T : struct
+        {
+            if (!mEventListeners.TryGetValue(typeof(T), out var list) || list.Count == 0) return null;
+            var snapshot = list.ToArray();
+            return e => SendListeners(e, snapshot);
+        }
+
         private static void SendListeners<T>(T e, IReadOnlyList<object> listeners) where T : struct
         {
             for (var i = listeners.Count - 1; i >= 0; i--)
@@ -251,7 +258,7 @@ namespace NexusFramework
             State = ArchitectureState.Initializing;
             try
             {
-                SendEvent(new ArchitectureBeforeInitEvent { ArchitectureId = ArchitectureId });
+                mTypeEventService.Send(new ArchitectureBeforeInitEvent { ArchitectureId = ArchitectureId });
 
                 mRegistering = true;
                 try { RegisterComponents(); }
@@ -266,7 +273,7 @@ namespace NexusFramework
                 OnInitialized();
                 mStartupRollback.Clear();
                 State = ArchitectureState.Initialized;
-                SendEvent(new ArchitectureAfterInitEvent { ArchitectureId = ArchitectureId });
+                mTypeEventService.Send(new ArchitectureAfterInitEvent { ArchitectureId = ArchitectureId });
             }
             catch (Exception startupError)
             {
@@ -291,7 +298,7 @@ namespace NexusFramework
             mTransitioning = mChangingPauseState = true;
             try
             {
-                SendEvent(new ArchitectureBeforePauseEvent { ArchitectureId = ArchitectureId });
+                mTypeEventService.Send(new ArchitectureBeforePauseEvent { ArchitectureId = ArchitectureId });
                 State = ArchitectureState.Paused;
                 OnPause();
             }
@@ -305,7 +312,7 @@ namespace NexusFramework
             mTransitioning = mChangingPauseState = true;
             try
             {
-                SendEvent(new ArchitectureBeforeResumeEvent { ArchitectureId = ArchitectureId });
+                mTypeEventService.Send(new ArchitectureBeforeResumeEvent { ArchitectureId = ArchitectureId });
                 State = ArchitectureState.Initialized;
                 OnResume();
             }
@@ -322,8 +329,49 @@ namespace NexusFramework
         bool IArchitectureLifecycleCoordinator.HasProtectedExecution => IsLifecycleProtected;
         bool IArchitectureLifecycleCoordinator.IsLifecycleTransitioning => mTransitioning;
         private bool IsLifecycleProtected => mExecutionDepth != 0 || mNotificationDepth != 0;
+        internal bool CanAcceptCoreWork => !mClosing && State is not (ArchitectureState.Shutdown or ArchitectureState.InitializationFailed);
 
-        IDisposable IArchitectureLifecycleCoordinator.ProtectExecution()
+        internal static bool TryEnterCoreExecution(IArchitecture architecture, out IDisposable scope)
+        {
+            scope = null;
+            // 自行实现 IArchitecture 的宿主仍管理自己的生命周期。
+            if (architecture is not Architecture owner) return true;
+            if (!owner.CanAcceptCoreWork) return false;
+            scope = new LifecycleScope(owner, notification: false);
+            return true;
+        }
+
+        private IDisposable EnterCoreExecution() => TryEnterCoreExecution(this, out var scope)
+            ? scope
+            : throw new InvalidOperationException("The architecture is not accepting new work.");
+
+        internal bool IsClosing => mClosing;
+
+        internal TResult RunExtensionExecution<TResult>(Func<TResult> execute)
+        {
+            using (ProtectExtensionExecution()) return execute();
+        }
+
+        internal void RunExtensionExecution(Action execute)
+        {
+            using (ProtectExtensionExecution()) execute();
+        }
+
+        internal void RunExtensionNotification(Action notify)
+        {
+            using (ProtectNotification()) notify();
+        }
+
+        internal void PublishExtensionEvent<T>(T e) where T : struct
+        {
+            if (mNotificationDepth == 0)
+                throw new InvalidOperationException("Extension events require an active notification boundary.");
+            mTypeEventService.SendProtected(e);
+        }
+
+        IDisposable IArchitectureLifecycleCoordinator.ProtectExecution() => ProtectExtensionExecution();
+
+        private IDisposable ProtectExtensionExecution()
         {
             if (mClosing || State is not (ArchitectureState.Initializing or ArchitectureState.Initialized))
                 throw new InvalidOperationException("The architecture cannot enter protected execution.");
@@ -379,12 +427,23 @@ namespace NexusFramework
             }
         }
 
-        bool IArchitectureLifecycleCoordinator.IsInitializing(ICanInit component) =>
+        bool IArchitectureLifecycleCoordinator.IsInitializing(ICanInit component) => IsInitializing(component);
+
+        internal bool IsInitializing(ICanInit component) =>
             component != null && ReferenceEquals(mContainer.InitializingComponent, component);
+
+        internal void RegisterComponentShutdownPreparation(ICanInit component, Action prepare)
+        {
+            if (!IsInitializing(component))
+                throw new InvalidOperationException("Shutdown preparation must be registered by the initializing component.");
+            RegisterShutdownPreparation(prepare);
+        }
         bool IArchitectureLifecycleCoordinator.IsDeinitializing(ICanInit component) =>
             component != null && IsDeinitializing(component);
 
-        void IArchitectureLifecycleCoordinator.RegisterShutdownPreparation(Action prepare)
+        void IArchitectureLifecycleCoordinator.RegisterShutdownPreparation(Action prepare) => RegisterShutdownPreparation(prepare);
+
+        private void RegisterShutdownPreparation(Action prepare)
         {
             if (prepare == null) throw new ArgumentNullException(nameof(prepare));
             if (State != ArchitectureState.Initializing || mRegistering)
@@ -395,10 +454,11 @@ namespace NexusFramework
         public ShutdownRequest RequestShutdown(Action onSuccessfulShutdown = null)
         {
             if (mCompletingShutdown || State is ArchitectureState.Initializing or ArchitectureState.InitializationFailed ||
-                (mTransitioning && !(mChangingPauseState && IsLifecycleProtected))) return ShutdownRequest.Rejected;
+                (mTransitioning && !mChangingPauseState)) return ShutdownRequest.Rejected;
 
             mClosing = true;
-            if (!IsLifecycleProtected) return ShutdownRequest.Completed(CompleteShutdown(onSuccessfulShutdown));
+            if (!IsLifecycleProtected && !mChangingPauseState)
+                return ShutdownRequest.Completed(CompleteShutdown(onSuccessfulShutdown));
 
             var request = ShutdownRequest.CreateQueued(out var complete);
             (mShutdownRequests ??= new List<(Action<Exception>, Action)>()).Add((complete, onSuccessfulShutdown));
@@ -457,13 +517,13 @@ namespace NexusFramework
             var errors = new List<Exception>();
             try
             {
-                SendEvent(new ArchitectureBeforeShutdownEvent { ArchitectureId = ArchitectureId });
+                mTypeEventService.Send(new ArchitectureBeforeShutdownEvent { ArchitectureId = ArchitectureId });
                 State = ArchitectureState.Shutting;
                 if (mShutdownPreparations != null)
                     foreach (var prepare in mShutdownPreparations) TryCleanup(prepare, errors);
                 TryCleanup(OnShutdown, errors);
                 TryCleanup(mContainer.DeInitAll, errors);
-                FinishCleanup(errors);
+                var afterShutdown = FinishCleanup(errors, captureAfterShutdown: true);
                 if (errors.Count != 0)
                 {
                     State = ArchitectureState.ShutdownFailed;
@@ -471,18 +531,24 @@ namespace NexusFramework
                     throw CleanupError;
                 }
                 State = ArchitectureState.Shutdown;
-                SendEvent(new ArchitectureAfterShutdownEvent { ArchitectureId = ArchitectureId });
+                try { afterShutdown?.Invoke(new ArchitectureAfterShutdownEvent { ArchitectureId = ArchitectureId }); }
+                finally { mTypeEventService.Clear(); }
             }
             finally { mTransitioning = false; }
         }
 
-        private void FinishCleanup(List<Exception> errors)
+        private Action<ArchitectureAfterShutdownEvent> FinishCleanup(List<Exception> errors, bool captureAfterShutdown = false)
         {
             mShutdownPreparations = null;
             mContainer.Detach(this, errors);
+            // 组件清理时的退订已经生效，只保留成功通知所需的订阅。
+            var afterShutdown = captureAfterShutdown && errors.Count == 0
+                ? mTypeEventService.Capture<ArchitectureAfterShutdownEvent>()
+                : null;
             mTypeEventService.Clear();
             TryCleanup(RevokeDomainAccess, errors);
             mContainer.Clear();
+            return afterShutdown;
         }
 
         private static void TryCleanup(Action action, List<Exception> errors)
@@ -599,18 +665,21 @@ namespace NexusFramework
 
         public void SendCommand<T>(T command) where T : ICommand
         {
+            using var execution = EnterCoreExecution();
             command.Architecture = this;
             ExecuteCommand(command);
         }
 
         public TResult SendCommand<TResult>(ICommand<TResult> command)
         {
+            using var execution = EnterCoreExecution();
             command.Architecture = this;
             return ExecuteCommand(command);
         }
 
         public TResult SendQuery<TResult>(IQuery<TResult> query)
         {
+            using var execution = EnterCoreExecution();
             query.Architecture = this;
             return query.Do();
         }
@@ -621,7 +690,19 @@ namespace NexusFramework
 
         public void SendEvent<T>(T e) where T : struct
         {
-            mTypeEventService.Send(e);
+            if (CanAcceptCoreWork) SendCoreNotification(e);
+        }
+
+        // 正常阶段保留宿主经 IArchitecture 实现的转发；排空时只派发已受理操作的本地通知。
+        internal static void SendAcceptedCoreNotification<T>(IArchitecture architecture, T e) where T : struct
+        {
+            if (architecture is Architecture { mClosing: true } owner) owner.SendCoreNotification(e);
+            else architecture.SendEvent(e);
+        }
+
+        private void SendCoreNotification<T>(T e) where T : struct
+        {
+            using (new LifecycleScope(this, notification: true)) mTypeEventService.Send(e);
         }
 
         public IUnRegister RegisterEvent<T>(Action<T> onEvent) where T : struct

@@ -1,0 +1,8 @@
+[
+  {
+    "ID": "core:effect.burn",
+    "is_void": false,
+    "damage": 3,
+    "damage_kind": "fire"
+  }
+]

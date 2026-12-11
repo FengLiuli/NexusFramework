@@ -1,0 +1,33 @@
+{
+  "baselineCommit": "0e085f2",
+  "buildId": "build_fa73025a2ab3",
+  "target": "StandaloneWindows64",
+  "os": "Windows 10 Pro 10.0.19045",
+  "arguments": ["-batchmode", "-nographics", "-nf-config-verify", "-nf-config-bench"],
+  "exitCode": 0,
+  "selfCheck": {"rows": 3, "tonic": 24, "bandage": 6, "elixir": 8, "registration": "AlreadyRegistered", "query": "WrongRowType"},
+  "benchmark": {
+    "Rows": 100000,
+    "LookupsPerSample": 800000,
+    "Unity": "2022.3.62f2c1",
+    "Backend": "Mono",
+    "Processor": "Intel(R) Core(TM) i5-4440 CPU @ 3.10GHz",
+    "Samples": [
+      {
+        "StringKeys": {"BuildMs": 9.2979, "HashMs": 25.8871, "LookupMs": 87.35390000000001, "BytesPerRow": 30.47424, "Checksum": 12997952, "HashChecksum": -798690092800},
+        "IntKeys": {"BuildMs": 2.0289, "HashMs": 2.8932, "LookupMs": 12.3652, "BytesPerRow": 21.79072, "Checksum": 12997952, "HashChecksum": 79999600000},
+        "Config": {"ParseMs": 326.0606, "RegisterMs": 478.2869, "LookupMs": 139.23090000000003, "ParsedBytesPerRow": 665.3952, "RegisteredBytesPerRow": 88.2688, "Checksum": 12997952}
+      },
+      {
+        "StringKeys": {"BuildMs": 10.0234, "HashMs": 26.295, "LookupMs": 86.1821, "BytesPerRow": 30.47424, "Checksum": 12997952, "HashChecksum": -798690092800},
+        "IntKeys": {"BuildMs": 2.0059, "HashMs": 2.9147000000000005, "LookupMs": 13.0479, "BytesPerRow": 21.79072, "Checksum": 12997952, "HashChecksum": 79999600000},
+        "Config": {"ParseMs": 307.1628, "RegisterMs": 482.3487, "LookupMs": 140.9752, "ParsedBytesPerRow": 558.08, "RegisteredBytesPerRow": 112.4352, "Checksum": 12997952}
+      },
+      {
+        "StringKeys": {"BuildMs": 9.479000000000001, "HashMs": 26.130100000000004, "LookupMs": 84.6143, "BytesPerRow": 30.47424, "Checksum": 12997952, "HashChecksum": -798690092800},
+        "IntKeys": {"BuildMs": 1.9463000000000002, "HashMs": 2.8876, "LookupMs": 12.3064, "BytesPerRow": 21.79072, "Checksum": 12997952, "HashChecksum": 79999600000},
+        "Config": {"ParseMs": 303.4021, "RegisterMs": 480.49420000000006, "LookupMs": 140.9942, "ParsedBytesPerRow": 556.31872, "RegisteredBytesPerRow": 88.22784, "Checksum": 12997952}
+      }
+    ]
+  }
+}

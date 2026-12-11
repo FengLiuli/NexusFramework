@@ -1,0 +1,450 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Luban.SimpleJSON;
+using NUnit.Framework;
+
+namespace NexusFramework.Config.Tests
+{
+    public sealed class TableModelTests
+    {
+        private const string ItemTable = "tbitem";
+        private const string EffectTable = "tbeffect";
+        private const string ItemKey = "core:item.tonic";
+        private const string EffectKey = "core:effect.probe";
+        private static readonly DataPackColumn[] sItemColumns =
+        {
+            new("ID", DataPackColumnType.String),
+            new("is_void", DataPackColumnType.Boolean),
+            new("stack_limit", DataPackColumnType.Int32)
+        };
+        private static readonly DataPackColumn[] sEffectColumns =
+        {
+            new("ID", DataPackColumnType.String),
+            new("is_void", DataPackColumnType.Boolean),
+            new("item_key", DataPackColumnType.String),
+            new("damage", DataPackColumnType.Int32)
+        };
+        private static readonly DataPackRowBinding sItems = DataPackRowBinding.Create(sItemColumns, ItemRow.Deserialize);
+        private static readonly DataPackRowBinding sEffects = DataPackRowBinding.Create(sEffectColumns, EffectRow.Deserialize);
+        private MemoryDataPackSource mMemory;
+        private ConfigTestArchitecture mArchitecture;
+        private TableModel Model => mArchitecture.GetModel<TableModel>();
+
+        [SetUp]
+        public void SetUp()
+        {
+            mMemory = new MemoryDataPackSource();
+            mArchitecture = new ConfigTestArchitecture(mMemory);
+            mArchitecture.Initialize();
+        }
+
+        [TearDown]
+        public void TearDown() => mArchitecture.Dispose();
+
+        [Test]
+        public void StandaloneHostMergesTenBaseRowsWithStableSamePriorityOrder()
+        {
+            var baseRows = new[] { Item(ItemKey, 12), Item("core:item.ring", 1) }
+                .Concat(Enumerable.Range(0, 8).Select(i => Item($"core:item.base_{i}", 1))).ToArray();
+            Assert.That(Register("core", 0, ItemTable, sItems, Rows(baseRows)).Status, Is.EqualTo(DataPackTableStatus.Created));
+            var view = Model.GetTable<ItemRow>(ItemTable);
+            Assert.That(view.Count, Is.EqualTo(10));
+            Assert.That(view.Get(ItemKey).StackLimit, Is.EqualTo(12));
+
+            Assert.That(Register("com.acme", 10, ItemTable, null, Rows(Item(ItemKey, 24), Item("com.acme:item.elixir", 8))).Status,
+                Is.EqualTo(DataPackTableStatus.Merged));
+            Assert.That(view.Count, Is.EqualTo(11));
+            Assert.That(view.Get(ItemKey).StackLimit, Is.EqualTo(24));
+            Register("com.a", 10, ItemTable, null, Rows(Item(ItemKey, 30), Item("com.a:item.ring", 2)));
+            Register("com.b", 10, ItemTable, null, Rows(Item(ItemKey, 36), Item("com.b:item.ring", 3)));
+
+            Assert.That(Model.GetTable<ItemRow>(ItemTable), Is.SameAs(view));
+            Assert.That(view.Get(ItemKey).StackLimit, Is.EqualTo(36));
+            Assert.That(view.Get("core:item.ring").StackLimit, Is.EqualTo(1));
+            Assert.That(view.Get("com.a:item.ring").StackLimit, Is.EqualTo(2));
+            Assert.That(view.Get("com.b:item.ring").StackLimit, Is.EqualTo(3));
+            Assert.That(view.Count, Is.EqualTo(13));
+        }
+
+        [Test]
+        public void VoidingAndRestoringKeepsIdentityAndDoesNotMutateAnOldBuffer()
+        {
+            Register("core", 0, ItemTable, sItems, Rows(Item(ItemKey, 12)));
+            var view = Model.GetTable<ItemRow>(ItemTable);
+            var buffer = new List<ItemRow>();
+            view.CopyRowsTo(buffer);
+            var oldRow = buffer[0];
+            Register("com.dlc", 10, ItemTable, null, Rows(Item(ItemKey, 12, true)));
+
+            Assert.That(view.TotalCount, Is.EqualTo(1));
+            Assert.That(view.Count, Is.Zero);
+            Assert.That(view.Contains(ItemKey), Is.False);
+            Assert.That(view.IsVoid(ItemKey), Is.True);
+            Assert.That(view.IsVoid("core:item.missing"), Is.False);
+            Assert.That(view.Get(ItemKey), Is.Null);
+            Assert.That(view.TryGet(ItemKey, out var hidden), Is.False);
+            Assert.That(hidden, Is.Null);
+            Assert.That(buffer[0], Is.SameAs(oldRow));
+            view.CopyRowsTo(buffer);
+            Assert.That(buffer, Is.Empty);
+
+            Register("com.mod", 11, ItemTable, null, Rows(Item(ItemKey, 48)));
+            view.CopyRowsTo(buffer);
+            Assert.That(buffer.Select(row => row.StackLimit), Is.EqualTo(new[] { 48 }));
+            Assert.That(oldRow.StackLimit, Is.EqualTo(12));
+            Assert.That(view.Count, Is.EqualTo(1));
+            Assert.That(view.TotalCount, Is.EqualTo(1));
+            Assert.That(view.IsVoid(ItemKey), Is.False);
+        }
+
+        [Test]
+        public void PreflightRejectionsNeverLoadOrAdvanceAndAcceptedFailureKeepsPriority()
+        {
+            var input = new ProbeSource((_, _) => null);
+            AssertRejected(Model.RegisterDataPack(Entry("com.empty", 50), input), DataPackDiagnosticCode.EmptyPack);
+            AssertRejected(Model.RegisterDataPack(new DataPackEntry(default, 50, Table(ItemTable, sItems)), input), DataPackDiagnosticCode.InvalidPackId);
+            Assert.That(input.Loads, Is.Zero);
+            var accepted = Model.RegisterDataPack(Entry("com.broken", 20, Table(ItemTable, sItems)), input);
+            Assert.That(accepted.Accepted, Is.True);
+            Assert.That(accepted.Tables.Single().Diagnostic.Code, Is.EqualTo(DataPackDiagnosticCode.MissingTableData));
+            AssertRejected(Model.RegisterDataPack(Entry("com.broken", 20, Table(ItemTable, sItems)), input), DataPackDiagnosticCode.AlreadyRegistered);
+            var late = Model.RegisterDataPack(Entry("com.lower", 15, Table(ItemTable, sItems)), input);
+            AssertRejected(late, DataPackDiagnosticCode.OutOfOrder);
+            Assert.That(late.Diagnostic.Priority, Is.EqualTo(15));
+            Assert.That(input.Loads, Is.EqualTo(1));
+            Assert.That(Register("com.lower", 20, ItemTable, sItems, Rows(Item("com.lower:item.first", 1))).Status,
+                Is.EqualTo(DataPackTableStatus.Created));
+        }
+
+        [Test]
+        public void LateInvalidRowLeavesExistingTableUntouchedAndSiblingCommits()
+        {
+            Register("core", 0, ItemTable, sItems, Rows(Item(ItemKey, 12)));
+            var view = Model.GetTable<ItemRow>(ItemTable);
+            var original = view.Get(ItemKey);
+            var broken = Item("com.dlc:item.broken", 1);
+            broken.Remove("is_void");
+            Put("com.dlc", ItemTable, Rows(Item(ItemKey, 99), broken));
+            Put("com.dlc", EffectTable, Rows(Effect("com.dlc:effect.probe", ItemKey, 3)));
+            var result = Model.RegisterDataPack(Entry("com.dlc", 1, Table(ItemTable), Table(EffectTable, sEffects)));
+
+            Assert.That(result.Accepted, Is.True);
+            var failure = result.Tables[0].Diagnostic;
+            Assert.That(failure.Code, Is.EqualTo(DataPackDiagnosticCode.MissingColumn));
+            Assert.That(failure.TableName, Is.EqualTo(ItemTable));
+            Assert.That(failure.PackId.Value, Is.EqualTo("com.dlc"));
+            Assert.That(failure.RowIndex, Is.EqualTo(1));
+            Assert.That(failure.RowKey, Is.EqualTo("com.dlc:item.broken"));
+            Assert.That(failure.Column, Is.EqualTo("is_void"));
+            Assert.That(view.Get(ItemKey), Is.SameAs(original));
+            Assert.That(view.TotalCount, Is.EqualTo(1));
+            Assert.That(result.Tables[1].Status, Is.EqualTo(DataPackTableStatus.Created));
+            Assert.That(Model.GetTable<EffectRow>(EffectTable).Get("com.dlc:effect.probe").Damage, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void DuplicateTableIsRejectedBeforeThatTableLoads()
+        {
+            var input = new ProbeSource((_, _) => Rows());
+            var result = Model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems), Table(ItemTable, sItems),
+                Table(EffectTable, sEffects)), input);
+            Assert.That(result.Tables.Select(table => table.Status), Is.EqualTo(new[] { DataPackTableStatus.Failed, DataPackTableStatus.Created }));
+            Assert.That(result.Tables[0].Diagnostic.Code, Is.EqualTo(DataPackDiagnosticCode.DuplicateTable));
+            Assert.That(input.Loads, Is.EqualTo(1));
+            Assert.That(Model.GetTable<ItemRow>(ItemTable), Is.Null);
+        }
+
+        [Test]
+        public void MissingJsonNullAndEmptyDataHaveDifferentOutcomesAndNoSourceFallback()
+        {
+            Put("core", ItemTable, Rows(Item(ItemKey, 12)));
+            var explicitSource = new MemoryDataPackSource();
+            explicitSource.SetTable(Id("core"), EffectTable, JSON.Parse("null"));
+            explicitSource.SetTable(Id("core"), "tbempty", Rows());
+            var result = Model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems), Table(EffectTable, sEffects),
+                Table("tbempty", sItems)), explicitSource);
+            Assert.That(result.Tables[0].Diagnostic.Code, Is.EqualTo(DataPackDiagnosticCode.MissingTableData));
+            Assert.That(result.Tables[1].Diagnostic.Code, Is.EqualTo(DataPackDiagnosticCode.InvalidTableData));
+            Assert.That(result.Tables[2].Status, Is.EqualTo(DataPackTableStatus.Created));
+            Assert.That(Model.GetTable<ItemRow>("tbempty").Count, Is.Zero);
+            Assert.That(Model.GetTable<ItemRow>(ItemTable), Is.Null);
+        }
+
+        [Test]
+        public void SameSchemaKeepsFirstStorageAndRejectsDriftEvenForEmptyPayload()
+        {
+            Register("core", 0, ItemTable, sItems, Rows(Item(ItemKey, 12)));
+            var sameSchema = DataPackRowBinding.Create(sItemColumns, _ => "Unused decoder");
+            Assert.That(Register("com.compatible", 1, ItemTable, sameSchema, Rows(Item(ItemKey, 24))).Status,
+                Is.EqualTo(DataPackTableStatus.Merged));
+            Assert.That(Model.GetTable<ItemRow>(ItemTable).Get(ItemKey).StackLimit, Is.EqualTo(24));
+            Assert.That(Model.TryGetTable<string>(ItemTable, out _), Is.False);
+            var changed = DataPackRowBinding.Create(sItemColumns.Select(column => column.Name == "stack_limit"
+                ? new DataPackColumn(column.Name, DataPackColumnType.String) : column), ItemRow.Deserialize);
+            var drift = Register("com.changed", 2, ItemTable, changed, Rows());
+            Assert.That(drift.Diagnostic.Code, Is.EqualTo(DataPackDiagnosticCode.IncompatibleSchema));
+            Assert.That(drift.Diagnostic.Column, Is.EqualTo("stack_limit"));
+            var newWithoutType = Register("com.untyped", 2, EffectTable, null, Rows());
+            Assert.That(newWithoutType.Diagnostic.Code, Is.EqualTo(DataPackDiagnosticCode.TableNotDefined));
+        }
+
+        [TestCase("unlisted.mod:item.tonic", DataPackDiagnosticCode.UnknownNamespace)]
+        [TestCase("core:item.missing", DataPackDiagnosticCode.ForeignRowNotFound)]
+        [TestCase("com.dlc:item:tonic", DataPackDiagnosticCode.InvalidRowKey)]
+        [TestCase("com.dlc:Item.tonic", DataPackDiagnosticCode.InvalidRowKey)]
+        public void InvalidOwnershipDoesNotChangeTheTable(string key, DataPackDiagnosticCode expected)
+        {
+            Register("core", 0, ItemTable, sItems, Rows(Item(ItemKey, 12)));
+            var failure = Register("com.dlc", 1, ItemTable, null, Rows(Item(ItemKey, 24), Item(key, 10))).Diagnostic;
+            Assert.That(failure.Code, Is.EqualTo(expected));
+            Assert.That(failure.RowKey, Is.EqualTo(key));
+            Assert.That(Model.GetTable<ItemRow>(ItemTable).Get(ItemKey).StackLimit, Is.EqualTo(12));
+        }
+
+        [TestCase("\"24\"")]
+        [TestCase("24.5")]
+        [TestCase("2147483648")]
+        [TestCase("null")]
+        public void IntegerColumnsDoNotCoerceInvalidValues(string raw)
+        {
+            var row = Item(ItemKey, 12);
+            row["stack_limit"] = JSON.Parse(raw);
+            var failure = Register("core", 0, ItemTable, sItems, Rows(row)).Diagnostic;
+            Assert.That(failure.Code, Is.EqualTo(DataPackDiagnosticCode.InvalidColumnValue));
+            Assert.That(failure.Column, Is.EqualTo("stack_limit"));
+            Assert.That(Model.GetTable<ItemRow>(ItemTable), Is.Null);
+        }
+
+        [Test]
+        public void ExtraColumnAndDuplicateRowRejectTheEntireTable()
+        {
+            var extra = Item(ItemKey, 12);
+            extra["extra"] = "unexpected";
+            var failure = Register("core", 0, ItemTable, sItems, Rows(extra)).Diagnostic;
+            Assert.That(failure.Code, Is.EqualTo(DataPackDiagnosticCode.UnexpectedColumn));
+            Assert.That(failure.Column, Is.EqualTo("extra"));
+            var duplicate = Register("com.dlc", 1, ItemTable, sItems,
+                Rows(Item("com.dlc:item.tonic", 12), Item("com.dlc:item.tonic", 24))).Diagnostic;
+            Assert.That(duplicate.Code, Is.EqualTo(DataPackDiagnosticCode.DuplicateRowKey));
+            Assert.That(duplicate.RowIndex, Is.EqualTo(1));
+            Assert.That(Model.GetTable<ItemRow>(ItemTable), Is.Null);
+        }
+
+        [Test]
+        public void ReferencesUseEffectiveRowsAndRecordOneWarningPerFailureContext()
+        {
+            Put("core", ItemTable, Rows(Item(ItemKey, 12)));
+            Put("core", EffectTable, Rows(Effect(EffectKey, ItemKey, 3)));
+            Model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems), Table(EffectTable, sEffects)));
+            var effect = Model.GetTable<EffectRow>(EffectTable).Get(EffectKey);
+            Register("com.patch", 1, ItemTable, null, Rows(Item(ItemKey, 24)));
+            Assert.That(Model.TryResolveReference<ItemRow>(EffectTable, EffectKey, "item_key", ItemTable, effect.ItemKey, out var item), Is.True);
+            Assert.That(item.StackLimit, Is.EqualTo(24));
+            Register("com.remove", 2, ItemTable, null, Rows(Item(ItemKey, 24, true)));
+            for (var i = 0; i < 2; i++)
+                Assert.That(Model.TryResolveReference<ItemRow>(EffectTable, EffectKey, "item_key", ItemTable, effect.ItemKey, out _), Is.False);
+            Assert.That(Model.TryResolveReference<ItemRow>(EffectTable, EffectKey, "item_key", ItemTable, "core:item.missing", out _), Is.False);
+            Assert.That(Model.TryResolveReference<ItemRow>(EffectTable, EffectKey, "item_key", "tbmissing", ItemKey, out _), Is.False);
+            Assert.That(Model.TryResolveReference<EffectRow>(EffectTable, EffectKey, "item_key", ItemTable, ItemKey, out _), Is.False);
+            var diagnostics = new List<DataPackDiagnostic>();
+            Model.CopyDiagnosticsTo(diagnostics);
+            Assert.That(diagnostics.Select(diagnostic => diagnostic.Code), Is.EqualTo(new[]
+            {
+                DataPackDiagnosticCode.RowVoided, DataPackDiagnosticCode.RowNotFound,
+                DataPackDiagnosticCode.TableNotFound, DataPackDiagnosticCode.WrongRowType
+            }));
+            Assert.That(diagnostics[0].SourceTableName, Is.EqualTo(EffectTable));
+            Assert.That(diagnostics[0].SourceRowKey, Is.EqualTo(EffectKey));
+            Assert.That(diagnostics[0].Column, Is.EqualTo("item_key"));
+            Assert.That(diagnostics[0].TableName, Is.EqualTo(ItemTable));
+            Assert.That(diagnostics[0].RowKey, Is.EqualTo(ItemKey));
+        }
+
+        [Test]
+        public void SourceAndDecoderFailuresStayWithinTheirTableAndReentryIsRejected()
+        {
+            var binder = DataPackRowBinding.Create<ItemRow>(sItemColumns, _ => throw new FormatException("Fixture decode failure."));
+            var input = new ProbeSource((_, name) =>
+            {
+                AssertRejected(Model.RegisterDataPack(Entry("com.nested", 99, Table(ItemTable, sItems))),
+                    DataPackDiagnosticCode.RegistrationInProgress);
+                if (name == EffectTable) throw new IOException("Fixture load failure.");
+                return Rows(Item(ItemKey, 12));
+            });
+            var result = Model.RegisterDataPack(Entry("core", 0, Table(ItemTable, binder), Table(EffectTable, sEffects)), input);
+            Assert.That(result.Tables.Select(table => table.Diagnostic.Code),
+                Is.EqualTo(new[] { DataPackDiagnosticCode.DecodeFailed, DataPackDiagnosticCode.LoadFailed }));
+            Assert.That(Register("com.nested", 0, ItemTable, sItems, Rows()).Status, Is.EqualTo(DataPackTableStatus.Created));
+        }
+
+        [Test]
+        public void PreflightDoesNotReadOtherFieldsWhenPackIdIsInvalid()
+        {
+            var source = new ProbeSource((_, _) => Rows());
+            AssertRejected(Model.RegisterDataPack(new InvalidPackEntry(), source), DataPackDiagnosticCode.InvalidPackId);
+            Assert.That(source.Loads, Is.Zero);
+            Assert.That(Register("core", 0, ItemTable, sItems, Rows()).Status, Is.EqualTo(DataPackTableStatus.Created));
+        }
+
+        [TestCase(true, DataPackDiagnosticCode.InvalidTableData)]
+        [TestCase(false, DataPackDiagnosticCode.InvalidRow)]
+        public void UnreadableJsonNodeFailsItsOwnTableOnly(bool failCount, DataPackDiagnosticCode expected)
+        {
+            var source = new ProbeSource((_, name) => name == ItemTable ? new UnreadableArray(failCount) : Rows());
+            var result = Model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems), Table(EffectTable, sEffects)), source);
+            Assert.That(result.Accepted, Is.True);
+            Assert.That(result.Tables[0].Diagnostic.Code, Is.EqualTo(expected));
+            Assert.That(result.Tables[1].Status, Is.EqualTo(DataPackTableStatus.Created));
+            Assert.That(Model.GetTable<ItemRow>(ItemTable), Is.Null);
+        }
+
+        [TestCase(true, DataPackDiagnosticCode.LoadFailed)]
+        [TestCase(false, DataPackDiagnosticCode.DecodeFailed)]
+        public void RegistrationCallbacksCannotSynchronouslyShutDownTheirHost(bool shutDownInLoad, DataPackDiagnosticCode expected)
+        {
+            var binding = DataPackRowBinding.Create<ItemRow>(sItemColumns, row =>
+            {
+                mArchitecture.Shutdown();
+                return ItemRow.Deserialize(row);
+            });
+            var source = new ProbeSource((_, _) =>
+            {
+                if (shutDownInLoad) mArchitecture.Shutdown();
+                return Rows(Item(ItemKey, 12));
+            });
+            var result = Model.RegisterDataPack(Entry("core", 0, Table(ItemTable, binding)), source);
+            Assert.That(result.Tables.Single().Diagnostic.Code, Is.EqualTo(expected));
+            Assert.That(mArchitecture.State, Is.EqualTo(ArchitectureState.Initialized));
+            Assert.That(Model.GetTable<ItemRow>(ItemTable), Is.Null);
+        }
+
+        [Test]
+        public void AStringNodeWithNullValueCannotReplaceAnExistingRow()
+        {
+            Register("core", 0, EffectTable, sEffects, Rows(Effect(EffectKey, ItemKey, 3)));
+            var row = Effect(EffectKey, ItemKey, 7);
+            row["item_key"] = new JSONString(null);
+            var failure = Register("com.dlc", 1, EffectTable, null, Rows(row)).Diagnostic;
+            Assert.That(failure.Code, Is.EqualTo(DataPackDiagnosticCode.InvalidColumnValue));
+            Assert.That(failure.Column, Is.EqualTo("item_key"));
+            Assert.That(Model.GetTable<EffectRow>(EffectTable).Get(EffectKey).Damage, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void LookupDiagnosticsAreDeduplicatedAndAreNotWrittenBetweenLifetimes()
+        {
+            var model = Model;
+            var diagnostics = new List<DataPackDiagnostic>();
+            for (var i = 0; i < 4; i++) Assert.That(model.GetTable<ItemRow>(ItemTable), Is.Null);
+            model.CopyDiagnosticsTo(diagnostics);
+            Assert.That(diagnostics.Count, Is.EqualTo(1));
+
+            mArchitecture.Shutdown();
+            Assert.That(model.GetTable<ItemRow>(ItemTable), Is.Null);
+            Assert.That(model.TryResolveReference<ItemRow>(EffectTable, EffectKey, "item_key", ItemTable, ItemKey, out _), Is.False);
+            model.CopyDiagnosticsTo(diagnostics);
+            Assert.That(diagnostics, Is.Empty);
+
+            using var newHost = new ConfigTestArchitecture(mMemory, model);
+            newHost.Initialize();
+            Assert.That(model.TryResolveReference<ItemRow>(EffectTable, EffectKey, "item_key", ItemTable, ItemKey, out _), Is.False);
+            model.CopyDiagnosticsTo(diagnostics);
+            Assert.That(diagnostics.Single().SourceRowKey, Is.EqualTo(EffectKey));
+        }
+
+        private static void AssertRejected(DataPackRegisterResult result, DataPackDiagnosticCode expected)
+        {
+            Assert.That(result.Accepted, Is.False);
+            Assert.That(result.Diagnostic.Code, Is.EqualTo(expected));
+            Assert.That(result.Tables, Is.Empty);
+        }
+
+        private DataPackTableResult Register(string packId, int priority, string table, DataPackRowBinding binding, JSONNode rows)
+        {
+            Put(packId, table, rows);
+            var result = Model.RegisterDataPack(Entry(packId, priority, Table(table, binding)));
+            Assert.That(result.Accepted, Is.True);
+            return result.Tables.Single();
+        }
+
+        private void Put(string packId, string table, JSONNode rows) => mMemory.SetTable(Id(packId), table, rows);
+        private static DataPackId Id(string value) => new(value);
+        private static DataPackEntry Entry(string packId, int priority, params DataPackTableDeclaration[] tables) => new(Id(packId), priority, tables);
+        private static DataPackTableDeclaration Table(string name, DataPackRowBinding binding = null) => new(name, binding);
+
+        private static JSONArray Rows(params JSONNode[] nodes)
+        {
+            var result = new JSONArray();
+            foreach (var node in nodes) result.Add(node);
+            return result;
+        }
+
+        private static JSONObject Item(string key, int limit, bool isVoid = false) =>
+            new() { ["ID"] = key, ["is_void"] = isVoid, ["stack_limit"] = limit };
+
+        private static JSONObject Effect(string key, string itemKey, int damage) =>
+            new() { ["ID"] = key, ["is_void"] = false, ["item_key"] = itemKey, ["damage"] = damage };
+
+        private sealed class InvalidPackEntry : IDataPackEntry
+        {
+            public DataPackId PackId => default;
+            public int Priority => throw new InvalidOperationException("Priority must not be read for an invalid pack.");
+            public IReadOnlyList<DataPackTableDeclaration> Tables => throw new InvalidOperationException("Tables must not be read for an invalid pack.");
+        }
+
+        private sealed class UnreadableArray : JSONArray
+        {
+            private readonly bool mFailCount;
+            internal UnreadableArray(bool failCount) => mFailCount = failCount;
+            public override int Count => mFailCount ? throw new FormatException("Fixture array length failure.") : 1;
+            public override JSONNode this[int index]
+            {
+                get => throw new FormatException("Fixture array indexing failure.");
+                set => throw new NotSupportedException();
+            }
+        }
+
+        // 模拟 Luban 行的静态解码入口，不做额外列或业务规则校验。
+        private sealed class ItemRow
+        {
+            public int StackLimit { get; }
+            private ItemRow(int stackLimit) => StackLimit = stackLimit;
+            internal static ItemRow Deserialize(JSONNode row) => new(row["stack_limit"].AsInt);
+        }
+
+        private sealed class EffectRow
+        {
+            public string ItemKey { get; }
+            public int Damage { get; }
+            private EffectRow(string itemKey, int damage) => (ItemKey, Damage) = (itemKey, damage);
+            internal static EffectRow Deserialize(JSONNode row) => new(row["item_key"].Value, row["damage"].AsInt);
+        }
+
+        private sealed class ProbeSource : IDataPackDataSource
+        {
+            private readonly Func<DataPackId, string, JSONNode> mLoad;
+            internal int Loads { get; private set; }
+            internal ProbeSource(Func<DataPackId, string, JSONNode> load) => mLoad = load;
+            public JSONNode Load(DataPackId packId, string dataName)
+            {
+                Loads++;
+                return mLoad(packId, dataName);
+            }
+        }
+    }
+
+    // 两类来源共用按 Core 真实生命周期初始化的测试宿主。
+    internal sealed class ConfigTestArchitecture : Architecture
+    {
+        private readonly TableModel mModel;
+        internal ConfigTestArchitecture(IDataPackDataSource source, TableModel model = null) => mModel = model ?? new TableModel(source);
+        public override string ArchitectureType => "ConfigTest";
+        protected override void RegisterComponents()
+        {
+            RegisterCoreDefaults();
+            RegisterModel(mModel);
+        }
+    }
+}

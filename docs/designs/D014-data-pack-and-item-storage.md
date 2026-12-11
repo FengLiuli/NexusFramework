@@ -2,50 +2,60 @@
 
 ## 内容清单
 
-最后编辑版本：2.0.0
+最后编辑版本：未发布
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
-| [配置与数据包接口](#配置与数据包) | 正在进行 | 汇入 `core-v2.0.0` 的 [D006][d006]、R006 与历史审查修订，拟议接口尚未重新评审。 |
+| [配置与数据包接口](#配置与数据包) | 已完成 | 未发布工作区：M1 接口取舍已定稿；绑定证据见 [T010](../tests/T010-config-m1-readiness.md)。完成的是设计，不是 M1 全部开工条件。 |
 | [物品与存储接口](#物品与存储) | 正在进行 | 汇入 `core-v2.0.0` 的 [D007][d007]、R007 与历史审查修订，拟议接口尚未重新评审。 |
 | [全量 Carrier 与批量快照的取舍](#历史基线与开工门槛) | 已完成 | 确认基准：`core-v2.0.0` [D007 §四、§七][d007] 与[性能分析 §五][perf]，是历史决策而非容量验收。 |
-| 配置、物品实现与验收 | 未开始 | 两模块无源码入口；接口确认、实现和验收均未由本轮文档整理完成。 |
+| 配置实现与验收 | 已完成 | 未发布工作区：独立 Config 已按 [P001 本期范围](../plans/P001-data-pack-delivery.md#验收追踪)结项；本期未验证 IL2CPP。 |
+| 物品实现与验收 | 未开始 | 尚无物品模块源码入口。 |
 
 ## 范围
 
-- `NexusFramework.Config` → 配置与数据包（拟建：`TableModel`、注册与只读表视图）。
+- `NexusFramework.Config` → 配置与数据包（`TableModel`、注册与只读表视图）。
 - `NexusFramework.Inventory` → 物品定义、实例与容器（拟建：定义访问、归属索引、操作、查询、事件与快照）。
 
-本文是**拟议设计**。已交付的前置能力见 [D010 Core](D010-core-runtime.md)、[D011 GAS](D011-gas-runtime.md)、[D012 GAS/Luban](D012-luban-integration.md)，不是这里的 Config、物品、本地化或内容包实现。边界以 [R006](../requirements/R006-data-pack-config.md)、[R007](../requirements/R007-item-storage.md) 为准；本地化与编排不在本设计范围。旧意见及其证据见 [DR001](reviews/DR001-data-pack-and-item-contracts.md)，并非本轮对接口的确认。
+配置部分已定稿为首个实现切片的契约；物品部分仍为拟议设计。已交付的前置能力见 [D010 Core](D010-core-runtime.md)、[D011 GAS](D011-gas-runtime.md)、[D012 GAS/Luban](D012-luban-integration.md)，不是这里的 Config 或物品实现。边界以 [R006](../requirements/R006-data-pack-config.md)、[R007](../requirements/R007-item-storage.md) 为准；本地化与编排不在本设计范围。评审沿革见 [DR001](reviews/DR001-data-pack-and-item-contracts.md) 与 [DR002](reviews/DR002-config-readiness-review.md)。
 
 ## 配置与数据包
 
 ### 状态归属与依赖
 
-`NexusFramework.Config` 拟依赖 `NexusFramework` 与 `Luban.Runtime`。架构级合并状态、已注册来源及表由 `TableModel : AbstractModel` 持有，表内用（字符串键 → 行）字典承载，不为每一行建 Carrier。行类型由上层传入，Core/GAS 不依赖 Config，Config 也不引用具体生成类。业务/编排显式注册 `TableModel`（`GetModel` 不自动创建），Demo 只在自身启动追加接入，不改 `GASArchitecture` 基类或现有 Loader。编排可不存在；若存在，只确定来源和顺序，不绕过 Model 合并。
+独立 `NexusFramework.Config` 程序集依赖 Core `NexusFramework` 与 `Luban.Runtime`，不引用 GAS、ECS、Demo 或具体生成类。架构级来源登记、表索引和诊断状态由 `TableModel : AbstractModel` 持有，不为行建 Carrier。宿主在 `RegisterComponents` 显式注册 Model，初始化后在同一宿主线程依序注册数据包，消费方在合并完成后读取。首期不承诺并发注册或读取；注册期间禁止重入注册。编排若存在，只决定来源和顺序；不绕过 Model，也不决定行类型。`packId` 与程序集名不绑定。
 
 ### 数据包接口与合并
 
-| 契约 | 拟议职责与关键语义 |
+| 契约 | 职责与关键语义 |
 |---|---|
-| `DataPackId` / `DataPackConventions` | 值语义及 `TryParse`；按 [R006 行键与表约定](../requirements/R006-data-pack-config.md#行键与表约定)集中维护命名及 Luban 约定。合法包标识的构造和注册时的归属/重复检查分开。包清单与依赖治理留给编排。 |
-| `IDataPackEntry` / `DataPackTableDeclaration` | 前者提供 `PackId`、`Priority` 和 `Tables`；声明提供表名、可选 `Type RowType`、数据名（同表名）。生成入口只声明元数据，生成引导转调注册，不重造加载器。 |
-| `IDataPackRegistry` | 拟提供 `RegisterDataPack(IDataPackEntry entry, IDataPackDataSource source = null)` 与 `RegisterTable(DataPackTableRegistration registration)`；后者承载表、可选行类型、来源、优先级与原始 `JSONNode`，作为共用注册原语，不能成为绕过行键及 schema 校验的入口。 |
-| `DataPackRegisterResult` / `DataPackTableResult` | 包级重复 `AlreadyRegistered` 与乱序在逐表前拒绝；表级区分新建、合并、缺表、不兼容、`DuplicateKey`、反序列化失败等。失败按层报告且保留定位诊断。 |
-| `IDataPackDataSource` | `JSONNode Load(DataPackId packId, string dataName)`，不绑某一个包，不缓存。显式源优先；不要求注册成 IOC 单例。若用 IOC 配置默认源，须按 `RegisterUtility<IDataPackDataSource>(…)` 的接口键注册；若无任何有效源则报告失败。 |
-| `TableModel.GetTable<TRow>` / `ITableReader<TRow>` | 按表名和确切的存储行类型获取，`TryGetTable` 失败返回 `false`。只读表接口不变型（含 `TryGet(string, out TRow)`）；键均为 `string`，提供 `TableName`、`Count`、`TotalCount`、`Contains`、`IsVoid`、`Get`、`TryGet`、`All`、`Pairs`。`Get` 在缺失/废除时取默认；不保留与其同义的 `GetOrDefault`。 |
-| `ITableView` | 通过合并视图以 `(tableName, string rowKey)` 解析引用；解析入口须能取得引用列上下文以给出诊断。不要调用生成的 `ResolveRef()`，也不虚构具体行类型。 |
+| `DataPackId` / `DataPackConventions` | 集中校验 [R006 的标识约定](../requirements/R006-data-pack-config.md#行键与表约定)。行键和表名精确匹配，查找使用 `StringComparer.Ordinal`；不转小写或修剪输入。 |
+| `IDataPackEntry` / `DataPackTableDeclaration` | 包声明提供 `PackId`、`Priority`、`Tables`；表声明只用一个表名（即数据名），可携带行绑定。生成引导构造声明并调用公开注册，不拥有表状态。纯数据声明不提供行绑定。 |
+| `TableModel.RegisterDataPack` | 唯一公开写入口，接收包声明和可选的显式数据源。表级提交是内部步骤；不提供可绕开来源登记的 `RegisterTable`，不为单一实现另立 Registry 接口。 |
+| `DataPackRegisterResult` / `DataPackTableResult` | 包级区分拒绝与受理；受理不代表所有表成功。逐表区分新建、合并、失败；诊断按原因携带来源标识、表、行键或行号、列、优先级等适用字段。正常失败用结果返回。 |
+| `IDataPackDataSource` | `JSONNode Load(DataPackId packId, string dataName)` 同步读取单个表，显式源优先，未指定才用 Model 构造时提供的默认源。不要求 IOC 单例。CLR `null` 表示缺表；JSON `null` 或其他非数组是格式错误，`[]` 是有效空表。 |
 
-处理顺序：调用方先低后高注册（设计以拒绝乱序作为最低保障，批量排序入口另议）；每表根据已有存储类型或新表声明取得约定元数据。`ITableIntrospector`、`ITableSchemaValidator`、`ITableMerger` 是拟议内省、校验、合并分工，不默认属于公开 SDK。反射发现 `ID`、`is_void`、列及 `Deserialize{TypeName}(JSONNode)`，每种类型缓存；校验对象包含传入 JSON 的实际列与类型，不能只比较 `Type`；异常转成字段级诊断。完整验证一张表的待提交行后才发布该表更新，保证失败表不改旧表，包内其他成功表保留。高优先级整行重新反序列化为存储类型，绝不反射改 readonly 字段；同键非废除完整行可反转 tombstone。查询热路径用字典，不重复内省，不暴露可变表容器。
+**包级预检与登记。** 先检查声明、来源 ID、非空的表声明列表、有效数据源和优先级。空包、无有效源、重复来源、优先级低于最后一次受理的包等均在加载前拒绝，不改变来源、优先级或表。检查通过即登记来源和优先级；即使随后所有表失败，也不释放该 ID，不让优先级倒退，同 ID 不可原地重试。需要重试时由宿主修正来源并重新组装架构；同优先级按调用顺序处理。例：优先级 `20` 的包若通过预检但全表失败，同 ID 重试与随后优先级 `15` 的包均拒绝；若 `20` 的包在预检被拒绝，则不产生这两个限制。重复表声明视为该表失败，不尝试其中任一声明，不影响同包其他表。
 
-不采用「每来源一份 `cfg.Tables`」或不同程序集生成同名行类型：生成表集合固定，跨 `Tables` 引用可能变成无诊断的 `null`，同名 CLR 行类型也不等同；编译期 `variant` 只能选一种结构，不是运行时 diff。无行类型的来源只覆盖已注册表，和可编译来源共用合并路径。Config 的 `null` 缺表不传给期望 `[]` 的 GAS/Luban loader。Resources 是可选参考实现，内存源用于独立测试，File 与 Addressables 不是最小切片开工条件。
+**表级校验与提交。** 按表加载并在局部缓冲验证完整数据：表契约、逐行结构、包内该表的重复键、命名空间和键归属均通过后才提交。自有命名空间可新增；其他已登记命名空间只可覆盖该表中已存在的键，含废除行，不得代为新增。废除行是同键完整行，不另开写路径；更高顺位的有效同键行可恢复。已登记来源但目标键不存在，与未知来源分别诊断。覆盖总是用既定存储类型重新解码整行；提交不改旧行对象，不将校验中的半状态暴露给读者。表失败不改变该表，且不回滚同包其他成功表；不存在的表只有首次成功提交才对外可见。
+
+### 行绑定与结构校验
+
+可编译来源从 Luban schema 生成表声明与显式行绑定。绑定含精确 `TRow`、导出 JSON 列契约（列名、类型、可空性，含 `ID` 和 `is_void` 约束）及 `Func<JSONNode, TRow>` 解码方法组，直接绑定生成的 `Deserialize*`。不从 CLR 字段名猜 JSON 列，不用运行时程序集扫描、反射调用或 `cfg.Tables`。`ID` 和 `is_void` 由已验证的 JSON 读出；常规覆盖不改生成行上的 readonly 字段。选择依据及 `ID` / `IsVoid` 形状见 [T010](../tests/T010-config-m1-readiness.md#生成行绑定)。
+
+首个成功新建表的绑定决定存储类型和列契约。可编译来源再声明同名表时，先比较列契约，实际行仍由已登记的解码器读取；纯数据只继承已登记契约，不能新建表。逐行按精确列名拒绝多列、必填列缺失或类型不符。Luban JSON 会省略未赋值的可空列，契约标为可空时才允许省略或显式 `null`，两者均表示空值，不沿用被覆盖行的值；不作字符串到数值或布尔值的转换。未支持的结构报告不兼容，不放宽为任意 JSON。`[]` 没有实际行可校验，纯数据空数组不能证明源 schema 一致；交付工具仍按 [R006](../requirements/R006-data-pack-config.md#加载与工具) 在构建期比较来源 schema 与键的差异。首切片先支持两类夹具用到的非空 `string`、`bool`、`int`；可空字段的输出形状已验证，运行时支持和其他列形状留到后续，不标为已支持。`variant` 只选择编译期结构，不参与覆盖；即使不生成 Luban 索引，Config 的键语义不变。
+
+### 查询与数据源边界
+
+- `TableModel.GetTable<TRow>` / `TryGetTable<TRow>` 按表名与确切存储类型返回缓存的 `ITableReader<TRow>`；缺表或类型不符返回 `null` / `false` 并诊断。视图不暴露表容器；`Get` / `TryGet` / `Contains` 忽略废除行，`IsVoid` 区分废除与不存在，`Count` 统计有效行，`TotalCount` 包含废除行。`CopyRowsTo(List<TRow> destination)` 清空并填充调用方缓冲，仅复制有效行，不保证顺序；复用旧缓冲仍读取上次填充的行，下次查询或复制才反映随后成功提交。
+- 行是借用的共享对象：接口不提供写操作，返回的生成行及其集合不得被消费方修改。只读承诺不是深度不可变，不对每次查询复制行；确需长期持有或修改的消费方先映射为自己持有的领域定义。不得调用生成的 `ResolveRef()` 修改借用行。
+- 合并后通过 `TryResolveReference<TRow>` 读取目标表及完整行键；入口同时接收来源表、来源行键、引用列。目标缺失或废除时返回 `false` 与默认行，并按完整来源与目标上下文在当前 Model 生命周期内至少报告一次，诊断区分缺表、废除、无此键与存储类型不符。由消费方决定降级；不读生成 `_Ref` 字段。
+- 源负责 I/O，不持有合并状态。显式源找不到表不会回落到默认源。Memory、Resources 与 File 已实现；[可选 Addressables 适配器](../implementations/I014-config-addressables-source.md)由宿主指定 Catalog 和寻址规则，异步预取后交给同步注册。适配器在复制文本后释放自己获取的资产句柄，未就绪不阻塞；缺地址与已找到但加载失败分别诊断。Config 核心不依赖 Addressables，也不持有句柄。Resources 路径只是该源的约定，不定义通用打包协议，不复用 GAS loader 的 `[]` 缺表语义。
 
 ### 数据包开工门槛
 
-- 钉定 `Packages/manifest.json` 的 Luban Unity 依赖 commit，将 CLI、UPM 和生成形状基准写入验证记录。旧审查只看到 lock 的 hash，当前 manifest 仍是裸 URL，不能认为已钉定。Luban CLI 已在工具链中，不再等待下载。反射路径上线前必须确认 IL2CPP 保留与 AOT 行为。
-- 用最小表验证 Luban `string ID` 的 `index`、`ref` 与输出形状，扩展验证 `variant` 不改变合并假设；若不支持生成字符串索引，改用不声明 Luban index 加 `TableModel` 自建字典，保持外部字符串键。
-- 核对 Demo 的显式架构 ID `1` 与工厂自动分配冲突；旧修订建议保留直接构造，先 `ArchitectureFactory.ReserveId(1)`，不顺带重构架构生命周期。进入 Demo 接入前要确认并验证此处置；旧计划把它与钉版列为开工阻塞，本计划保留确认门，不视作已改。
-- 进入实现前确认逐包入口和优先级约束、表级原语的来源/顺序语义与包级失败报告。大表枚举选缓存只读视图或 `CopyRowsTo`，引用诊断签名、表命名前缀、`packId` 与程序集名的映射、Resources 打包以及 Addressables 装载时序待定。推进条件见 [P001](../plans/P001-data-pack-delivery.md)。
+- 版本钉定见 [I007](../implementations/I007-luban-runtime-pin.md)；真实生成行在 Unity Editor 内的验证与 UPM 解析结果见 [T010](../tests/T010-config-m1-readiness.md)。是否进入 M2 以 [P001](../plans/P001-data-pack-delivery.md#依赖与阻塞) 为准。Editor 绑定通过不是 Mono/IL2CPP Player 或裁剪验收。
+- 固定架构 ID `1` 只在实际接入对应 Demo 时检查；不影响独立宿主开工。独立切片不改 GAS/ECS 入口或其现有加载器。
 
 ## 物品与存储
 

@@ -1,0 +1,14 @@
+[
+  {
+    "ID": "core:effect.burn",
+    "is_void": false,
+    "damage": 7,
+    "damage_kind": "arcane"
+  },
+  {
+    "ID": "com.nexus.resources:effect.freeze",
+    "is_void": false,
+    "damage": 4,
+    "damage_kind": "ice"
+  }
+]

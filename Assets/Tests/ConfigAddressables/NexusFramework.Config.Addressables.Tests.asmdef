@@ -1,0 +1,14 @@
+{
+    "name": "NexusFramework.Config.Addressables.Tests",
+    "rootNamespace": "NexusFramework.Config.Tests",
+    "references": ["NexusFramework", "NexusFramework.Config", "NexusFramework.Config.Addressables", "NexusFramework.Config.Demo", "Luban.Runtime", "Unity.Addressables", "Unity.ResourceManager", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS", "NF_CONFIG_ADDRESSABLES"],
+    "versionDefines": [{
+        "name": "com.unity.addressables",
+        "expression": "[1.22.3,2.0.0)",
+        "define": "NF_CONFIG_ADDRESSABLES"
+    }]
+}

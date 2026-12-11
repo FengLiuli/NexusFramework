@@ -24,7 +24,7 @@ namespace NexusFramework.GAS.ECS
             if (_execution != null) throw new InvalidOperationException("Battle execution is already installed.");
             if (float.IsNaN(fixedStep) || float.IsInfinity(fixedStep) || fixedStep <= 0f)
                 throw new ArgumentOutOfRangeException(nameof(fixedStep));
-            var execution = new Execution(Architecture, fixedStep, configuration, tagCodes);
+            var execution = new Execution(_runtime, Architecture, fixedStep, configuration, tagCodes);
             _runtime.AttachExtension(execution);
             _execution = execution;
         }
@@ -69,6 +69,7 @@ namespace NexusFramework.GAS.ECS
 
         private sealed partial class Execution : ICarrierWorldExtension
         {
+            private readonly ECSRuntimeService _runtime;
             private readonly IArchitecture _architecture;
             private readonly float _fixedStep;
             private readonly IAbilityConfigProvider _configuration;
@@ -84,10 +85,10 @@ namespace NexusFramework.GAS.ECS
             private double _logicTime;
             private double _frameTime;
 
-            internal Execution(IArchitecture architecture, float fixedStep, IAbilityConfigProvider configuration,
+            internal Execution(ECSRuntimeService runtime, IArchitecture architecture, float fixedStep, IAbilityConfigProvider configuration,
                 IReadOnlyDictionary<int, string> tagCodes) =>
-                (_architecture, _fixedStep, _configuration, _tagCodes) =
-                    (architecture, fixedStep, configuration, tagCodes ?? new Dictionary<int, string>());
+                (_runtime, _architecture, _fixedStep, _configuration, _tagCodes) =
+                    (runtime, architecture, fixedStep, configuration, tagCodes ?? new Dictionary<int, string>());
 
             public void Initialize(World world)
             {
@@ -155,8 +156,7 @@ namespace NexusFramework.GAS.ECS
                 BattleTags.CollectChanged(manager, changed);
             }
 
-            private IArchitectureLifecycleCoordinator Lifecycle => (IArchitectureLifecycleCoordinator)_architecture;
-            private bool IsClosing => Lifecycle.IsClosing;
+            private bool IsClosing => _runtime.ClosingRequested;
 
             private void CaptureEvent(object evt)
             {
@@ -180,7 +180,7 @@ namespace NexusFramework.GAS.ECS
             }
 
             private void QueueNotification<T>(T evt) where T : struct =>
-                _notifications.Add(() => Lifecycle.SendProtectedEvent(evt));
+                _notifications.Add(() => _runtime.PublishFrameEvent(evt));
 
             private static bool TryGetCarrierId(EntityManager manager, Entity entity, out int id)
             {
