@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NexusFramework.DataCarrier;
 using NexusFramework.ECS;
+using NexusFramework.GAS.Binding;
 using NexusFramework.GAS.Config;
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Events;
@@ -37,6 +38,48 @@ namespace NexusFramework.GAS.Tests.Runtime
         private const float Cost = 7f;
         private const float InitialHealth = 40f;
         private const float Damage = 9f;
+
+        [Test]
+        public void AttributeBindingReadsPublishedValueAndTracksOnlyCurrentHost()
+        {
+            using var first = new Host(30f, useTimeline: false);
+            using var second = new Host(50f, useTimeline: false, instanceId: 1);
+            var actor = CreateActor(first);
+            Assert.That(CreateActor(second), Is.EqualTo(actor));
+            var binding = new GASAttributeBindable(actor, Stats, Mana, -1f);
+            var observed = new List<float>();
+            binding.Register(observed.Add);
+            binding.Bind(first);
+            Assert.That(binding.Value, Is.EqualTo(30f));
+            binding.Bind(second);
+            RequireQueued(first.RequestActivateAbility(actor, FirstAbility));
+            Advance(first);
+            Assert.That(ReadAttribute(first, actor, Mana), Is.EqualTo(23f));
+            Assert.That(binding.Value, Is.EqualTo(50f));
+            RequireQueued(second.RequestActivateAbility(actor, FirstAbility));
+            second.EndFrame(FixedStep);
+            Assert.That(binding.Value, Is.EqualTo(50f));
+            Assert.That(second.TryBeginFrame(), Is.True);
+            Assert.That(observed, Is.EqualTo(new[] { 30f, 50f, 43f }));
+            binding.Unbind();
+        }
+
+        [Test]
+        public void AttributeBindingRepeatedBindAndUnbindLeaveNoSubscription()
+        {
+            using var host = new Host(30f, useTimeline: false);
+            var actor = CreateActor(host);
+            var binding = new GASAttributeBindable(actor, Stats, Mana);
+            binding.Bind(host);
+            binding.Bind(host);
+            binding.Unbind();
+            binding.Unbind();
+            var last = binding.Value;
+            RequireQueued(host.RequestActivateAbility(actor, FirstAbility));
+            Advance(host);
+            Assert.That(ReadAttribute(host, actor, Mana), Is.EqualTo(23f));
+            Assert.That(binding.Value, Is.EqualTo(last));
+        }
 
         [Test]
         public void EnablingExistingCarrierKeepsItsRootAndDestroyingItReclaimsBattleState()
