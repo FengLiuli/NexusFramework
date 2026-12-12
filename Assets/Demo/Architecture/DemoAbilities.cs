@@ -13,6 +13,7 @@ namespace NexusFramework.GAS.Demo
 
         public override void ActivateAbility(GlobalTimer timer)
         {
+            new TaskDoCost(this).Begin(0);
             ApplyEffectToOwner(new GameplayEffectComponentConfig[] { new DemoFireDamageConfig() });
         }
 
@@ -112,7 +113,7 @@ namespace NexusFramework.GAS.Demo
             return new AbilityComponentConfig[]
             {
                 new ConfAbilityBaseInfo { Code = 1001, Level = 1 },
-                new MCConfAbilityLogic { AbilityLogicType = nameof(DemoFireballLogic) },
+                new MCConfAbilityLogic { AbilityLogicType = typeof(DemoFireballLogic).FullName, Param = new XParamNone() },
                 new ConfAbilityCooldown
                 {
                     Cooldown = 30,
@@ -137,7 +138,7 @@ namespace NexusFramework.GAS.Demo
             return new AbilityComponentConfig[]
             {
                 new ConfAbilityBaseInfo { Code = 1002, Level = 1 },
-                new MCConfAbilityLogic { AbilityLogicType = nameof(DemoHealLogic) },
+                new MCConfAbilityLogic { AbilityLogicType = typeof(DemoHealLogic).FullName, Param = new XParamNone() },
                 new ConfAbilityCooldown
                 {
                     Cooldown = 20,
@@ -155,7 +156,7 @@ namespace NexusFramework.GAS.Demo
             return new AbilityComponentConfig[]
             {
                 new ConfAbilityBaseInfo { Code = 1003, Level = 1 },
-                new MCConfAbilityLogic { AbilityLogicType = nameof(DemoPoisonStrikeLogic) },
+                new MCConfAbilityLogic { AbilityLogicType = typeof(DemoPoisonStrikeLogic).FullName, Param = new XParamNone() },
                 new ConfAbilityCooldown
                 {
                     Cooldown = 40,
@@ -173,7 +174,7 @@ namespace NexusFramework.GAS.Demo
             return new AbilityComponentConfig[]
             {
                 new ConfAbilityBaseInfo { Code = 1004, Level = 1 },
-                new MCConfAbilityLogic { AbilityLogicType = nameof(DemoPowerBuffLogic) },
+                new MCConfAbilityLogic { AbilityLogicType = typeof(DemoPowerBuffLogic).FullName, Param = new XParamNone() },
                 new ConfAbilityCooldown
                 {
                     Cooldown = 60,
