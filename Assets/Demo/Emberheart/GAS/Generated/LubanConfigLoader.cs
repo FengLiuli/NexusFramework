@@ -544,8 +544,9 @@ namespace NexusFramework.GAS.Config
             // abilityLogic
             {
                 var logicData = data.AbilityLogic;
-                var logicTypeName = logicData.GetType().Name;
                 var param = CreateAbilityLogicParam(logicData);
+                if (param == null) return Array.Empty<AbilityComponentConfig>();
+                var logicTypeName = logicData.GetType().Name;
                 configs.Add(new MCConfAbilityLogic
                 {
                     AbilityLogicType = logicTypeName,
@@ -727,11 +728,19 @@ namespace NexusFramework.GAS.Config
             // 技能逻辑：配置的类型名必须能在运行时解析出参数类型
             foreach (var row in Tables.Tbability.DataList)
             {
-                if (row.AbilityLogic == null) continue;
+                if (row.AbilityLogic == null)
+                {
+                    problems.Add($"Ability {row.ID}: missing AbilityLogic.");
+                    continue;
+                }
                 var logicTypeName = row.AbilityLogic.GetType().Name;
                 if (AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName) == null)
                 {
                     problems.Add($"技能 {row.ID}('{row.Name}') 的逻辑 '{logicTypeName}' 在运行时不可用（缺少实现或未注册）");
+                }
+                else if (CreateAbilityLogicParam(row.AbilityLogic) == null)
+                {
+                    problems.Add($"Ability {row.ID} ({logicTypeName}): invalid AbilityLogic.Param.");
                 }
             }
 
@@ -781,9 +790,9 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            XParamFiller.Fill(param, logicData);
-
-            return param;
+            var field = logicData.GetType().GetField("Param");
+            var source = field == null ? logicData : field.GetValue(logicData);
+            return XParamFiller.Fill(param, source) ? param : null;
         }
 
         /// <summary>创建 Cue 参数实例</summary>

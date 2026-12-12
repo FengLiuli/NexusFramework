@@ -13,6 +13,24 @@ namespace NexusFramework.GAS.Tests.Editor
     {
         private const string GeneratedFilePath = "Assets/Demo/Emberheart/GAS/Generated/LubanConfigLoader.cs";
 
+        [Test]
+        public void GeneratedAbilityBridgeReadsNestedEffectIds()
+        {
+            var logic = new cfg.ALApplyEffect(Luban.SimpleJSON.JSON.Parse("{\"Param\":{\"IDs\":[17,23]}}"));
+            var name = logic.GetType().Name;
+            var previous = NexusFramework.GAS.ECS.AbilityLogicFactory.GetAbilityLogicParamType(name);
+            try
+            {
+                NexusFramework.GAS.ECS.AbilityLogicFactory.RegisterAbilityLogicParam(name, typeof(NexusFramework.GAS.ECS.XParamEffectIDs));
+                var method = typeof(LubanConfigLoader).GetMethod("CreateAbilityLogicParam",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+                Assert.That(method, Is.Not.Null);
+                var param = (NexusFramework.GAS.ECS.XParamEffectIDs)method.Invoke(new LubanConfigLoader(), new object[] { logic });
+                Assert.That(param.IDs, Is.EqualTo(new[] { 17, 23 }));
+            }
+            finally { NexusFramework.GAS.ECS.AbilityLogicFactory.RegisterAbilityLogicParam(name, previous); }
+        }
+
         /// <summary>
         /// 执行生成器不抛异常
         /// </summary>

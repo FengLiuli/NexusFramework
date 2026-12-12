@@ -555,8 +555,9 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("{");
                 writer.Indent++;
                 writer.WriteLine("var logicData = data.AbilityLogic;");
-                writer.WriteLine("var logicTypeName = logicData.GetType().Name;");
                 writer.WriteLine("var param = CreateAbilityLogicParam(logicData);");
+                writer.WriteLine("if (param == null) return Array.Empty<AbilityComponentConfig>();");
+                writer.WriteLine("var logicTypeName = logicData.GetType().Name;");
                 writer.WriteLine("configs.Add(new MCConfAbilityLogic");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -785,13 +786,21 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("foreach (var row in Tables.Tbability.DataList)");
                 writer.WriteLine("{");
                 writer.Indent++;
-                writer.WriteLine("if (row.AbilityLogic == null) continue;");
+                writer.WriteLine("if (row.AbilityLogic == null)");
+                writer.WriteLine("{");
+                writer.WriteLine("    problems.Add($\"Ability {row.ID}: missing AbilityLogic.\");");
+                writer.WriteLine("    continue;");
+                writer.WriteLine("}");
                 writer.WriteLine("var logicTypeName = row.AbilityLogic.GetType().Name;");
                 writer.WriteLine("if (AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName) == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
                 writer.WriteLine("problems.Add($\"技能 {row.ID}('{row.Name}') 的逻辑 '{logicTypeName}' 在运行时不可用（缺少实现或未注册）\");");
                 writer.Indent--;
+                writer.WriteLine("}");
+                writer.WriteLine("else if (CreateAbilityLogicParam(row.AbilityLogic) == null)");
+                writer.WriteLine("{");
+                writer.WriteLine("    problems.Add($\"Ability {row.ID} ({logicTypeName}): invalid AbilityLogic.Param.\");");
                 writer.WriteLine("}");
                 writer.Indent--;
                 writer.WriteLine("}");
@@ -1159,10 +1168,10 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
-                writer.WriteLine("XParamFiller.Fill(param, logicData);");
-                writer.WriteLine("");
-
-                writer.WriteLine("return param;");
+                // 新表将业务字段放在 Param，旧表可能直接平铺在逻辑行上。
+                writer.WriteLine("var field = logicData.GetType().GetField(\"Param\");");
+                writer.WriteLine("var source = field == null ? logicData : field.GetValue(logicData);");
+                writer.WriteLine("return XParamFiller.Fill(param, source) ? param : null;");
             }
             writer.Indent--;
             writer.WriteLine("}");
