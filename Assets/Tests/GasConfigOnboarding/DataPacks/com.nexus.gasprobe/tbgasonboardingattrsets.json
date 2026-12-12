@@ -1,0 +1,9 @@
+[
+  {
+    "ID": "core:gas.attrset.vitals",
+    "is_void": false,
+    "set_code": 21,
+    "attribute_code": 31,
+    "initial_value": 240
+  }
+]

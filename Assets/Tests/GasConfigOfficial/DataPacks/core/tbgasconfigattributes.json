@@ -1,0 +1,16 @@
+[
+  {
+    "ID": "core:gas.attr.hp",
+    "is_void": false,
+    "attribute_set_id": "core:gas.set.vitals",
+    "attribute_code": 31,
+    "initial_value": "125.5"
+  },
+  {
+    "ID": "core:gas.attr.mana",
+    "is_void": false,
+    "attribute_set_id": "core:gas.set.vitals",
+    "attribute_code": 32,
+    "initial_value": "64"
+  }
+]

@@ -1,0 +1,17 @@
+{
+  "target": "client",
+  "codeDir": "Generated",
+  "dataDir": "Resources/DataPacks",
+  "packs": [
+    {
+      "id": "core",
+      "priority": 0,
+      "conf": "luban.conf"
+    },
+    {
+      "id": "com.example.gas",
+      "priority": 10,
+      "conf": "Overlay/luban.conf"
+    }
+  ]
+}

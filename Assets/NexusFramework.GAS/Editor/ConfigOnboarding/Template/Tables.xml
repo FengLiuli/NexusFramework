@@ -1,0 +1,5 @@
+<module name="">
+    <table name="TbGasConfigAttributeSets" value="AttributeSetRow" readSchemaFromFile="true" mode="map" index="ID" input="attribute_sets.xlsx" />
+    <table name="TbGasConfigAttributes" value="AttributeRow" readSchemaFromFile="true" mode="map" index="ID" input="attributes.xlsx" />
+    <table name="TbGasConfigAscs" value="AscRow" readSchemaFromFile="true" mode="map" index="ID" input="ascs.xlsx" />
+</module>

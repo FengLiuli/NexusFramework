@@ -1,0 +1,14 @@
+[
+  {
+    "ID": "core:gas.asc.scout",
+    "is_void": false,
+    "level": 7,
+    "attribute_set_id": "core:gas.attrset.vitals"
+  },
+  {
+    "ID": "com.nexus.gasprobe:gas.asc.broken",
+    "is_void": false,
+    "level": 1,
+    "attribute_set_id": "core:gas.attrset.missing"
+  }
+]
