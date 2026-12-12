@@ -11,6 +11,7 @@ namespace NexusFramework.GAS.ECS
         {
             bool HasTags(int[] tags) => tags != null && tags.Length > 0;
 
+            resolver ??= AbilityLogicFactory.GetWorldContext(entityManager)?.TargetResolver;
             var entities = new Entity[cues.Length];
             for (var i = 0; i < cues.Length; i++)
             {
@@ -27,8 +28,10 @@ namespace NexusFramework.GAS.ECS
                 entityManager.SetComponentEnabled<ECKillCue>(entities[i], false);
 
                 entityManager.AddComponent<MCCue>(entities[i]);
+                var logic = c.CreateCue(resolver);
+                logic.BindWorld(entityManager);
                 var instantCue = CueHelper.InitInstantCueFromEffect(
-                    new MCCue(c.CreateCue(resolver)), entities[i], ge);
+                    new MCCue(logic), entities[i], ge);
                 entityManager.SetComponentData(entities[i], instantCue);
 
                 if (HasTags(c.ImmunityAllTags) || HasTags(c.ImmunityAnyTags) || HasTags(c.ImmunityNoneTags))

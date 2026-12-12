@@ -39,6 +39,9 @@ namespace NexusFramework.GAS.ECS
             return _entityResolver.GetGameObject(_targetAscEntity);
         }
 
+        // 配置工厂通过无参构造创建 Cue，必须绑定当前 World，不能借用默认 World。
+        internal void BindWorld(EntityManager manager) => EntityManager = manager;
+
         public abstract void InitParameters(XParam xParam);
 
         public virtual void Reset()

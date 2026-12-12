@@ -39,6 +39,49 @@ namespace NexusFramework.GAS.Tests.Runtime
         private const float InitialHealth = 40f;
         private const float Damage = 9f;
 
+        public sealed class DurationCueProbe : GameplayCueBase
+        {
+            public readonly List<UnityEngine.GameObject> Started = new();
+            public readonly List<UnityEngine.GameObject> Stopped = new();
+            public override void InitParameters(XParam xParam) { }
+            public override void OnActivate(float time) => Started.Add(GetTargetAscGameObject());
+            public override void OnDeactivate(float time) => Stopped.Add(GetTargetAscGameObject());
+        }
+
+        [Test]
+        public void DurationCueStartsAndStopsOnceOnBoundActor()
+        {
+            using var host = new Host(30f, useTimeline: false);
+            var presentation = new UnityEngine.GameObject("Duration Cue Target");
+            try
+            {
+                var source = CreateActor(host);
+                var created = RequireQueued(host.RequestCreateGASCarrier(ActorType, ActorConfig, presentation));
+                Advance(host);
+                var target = created.Results[0].CarrierId;
+                var config = new NexusFramework.GAS.ECS.GameplayCueConfig(typeof(DurationCueProbe), new XParamNone());
+                host.GetModel<ConfigModel>().RegisterEffect(DamageEffect, new GameplayEffectComponentConfig[]
+                {
+                    new ConfDuration { duration = 4, timeUnit = TimeUnit.Frame },
+                    new ConfCueOnTick { cues = new[] { config } }
+                });
+                RequireQueued(host.RequestApplyEffect(DamageEffect, target, source));
+                Advance(host);
+                var manager = host.GetService<IAbilityWorldService>().EntityManager;
+                using var query = manager.CreateEntityQuery(ComponentType.ReadOnly<MCCue>());
+                var entity = query.GetSingletonEntity();
+                var cue = (DurationCueProbe)manager.GetComponentObject<MCCue>(entity).cue;
+                Assert.That(cue.Started, Is.EqualTo(new[] { presentation }));
+                Assert.That(cue.Stopped, Is.Empty);
+                Advance(host);
+                Assert.That(cue.Stopped, Is.Empty);
+                for (var i = 0; i < 5; i++) Advance(host);
+                Assert.That(cue.Started, Has.Count.EqualTo(1));
+                Assert.That(cue.Stopped, Is.EqualTo(new[] { presentation }));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(presentation); }
+        }
+
         [Test]
         public void AttributeBindingReadsPublishedValueAndTracksOnlyCurrentHost()
         {

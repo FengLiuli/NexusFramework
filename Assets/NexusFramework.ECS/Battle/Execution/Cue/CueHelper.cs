@@ -123,6 +123,7 @@ namespace NexusFramework.GAS.ECS
                 return Entity.Null;
             }
 
+            resolver ??= AbilityLogicFactory.GetWorldContext(entityManager)?.TargetResolver;
             var cueLogic = TryCreateCue(config.CueType, config.Param, resolver);
             if (cueLogic == null)
             {
@@ -143,6 +144,7 @@ namespace NexusFramework.GAS.ECS
 
             entityManager.AddComponent<MCCue>(entity);
 
+            cueLogic.BindWorld(entityManager);
             var cue = new MCCue(cueLogic);
             cue.cue.SetCueEntity(entity);
             cue.cue.SetSourceEntity(source, CueSourceType.GameplayEffect);
