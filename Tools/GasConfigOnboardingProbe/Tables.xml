@@ -1,0 +1,6 @@
+<module name="">
+    <table name="Tbgasonboardingattrsets" value="AttributeSetRow" readSchemaFromFile="true"
+           mode="map" index="ID" input="attribute_sets.xlsx" />
+    <table name="Tbgasonboardingascs" value="AscRow" readSchemaFromFile="true"
+           mode="map" index="ID" input="ascs.xlsx" />
+</module>

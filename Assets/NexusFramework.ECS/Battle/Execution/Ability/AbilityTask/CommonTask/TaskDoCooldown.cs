@@ -42,7 +42,7 @@ namespace NexusFramework.GAS.ECS
             }
 
             // 3) 走 GE 管线挂到 Owner
-            Logic.ApplyGameplayEffectTo(instance, owner, owner);
+            Logic.ApplyCooldownToOwner(instance, owner);
         }
     }
 }

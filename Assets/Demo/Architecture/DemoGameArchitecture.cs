@@ -211,10 +211,21 @@ namespace NexusFramework.GAS.Demo
 
         private static void RegisterAbilities(ConfigModel model)
         {
+            RegisterLogic<DemoFireballLogic>();
+            RegisterLogic<DemoHealLogic>();
+            RegisterLogic<DemoPoisonStrikeLogic>();
+            RegisterLogic<DemoPowerBuffLogic>();
+
             model.RegisterAbility(1001, DemoAbilityConfigs.CreateFireball());
             model.RegisterAbility(1002, DemoAbilityConfigs.CreateHeal());
             model.RegisterAbility(1003, DemoAbilityConfigs.CreatePoisonStrike());
             model.RegisterAbility(1004, DemoAbilityConfigs.CreatePowerBuff());
+
+            static void RegisterLogic<T>() where T : AbilityLogicBase
+            {
+                var type = typeof(T);
+                AbilityLogicFactory.Register(type.FullName, type);
+            }
         }
 
         private static void RegisterTags(ConfigModel model)

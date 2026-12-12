@@ -1,0 +1,19 @@
+{
+  "DataPacks/com.example.broken/tbgasconfigascs.json": "282326b78c08bcc53eadfd01b4f552775fcf9a8adf4e87178a548a7fae793e3b",
+  "DataPacks/com.example.broken/tbgasconfigattributes.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "DataPacks/com.example.broken/tbgasconfigattributesets.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "DataPacks/com.example.gas/tbgasconfigascs.json": "cb6c4142212a75307ab17fb38cd8dc1b89411048ac09e7eea413c6873b2fa4c2",
+  "DataPacks/com.example.gas/tbgasconfigattributes.json": "fa84bd7b3aa3ad08a530ed2545593d39ab6daceee986c2ae104cab8fabcf7268",
+  "DataPacks/com.example.gas/tbgasconfigattributesets.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "DataPacks/core/tbgasconfigascs.json": "451d33b2521288b287ebc3af50aed15220eccb099110091f4f8850f0b0be7697",
+  "DataPacks/core/tbgasconfigattributes.json": "be91acde5b70805df4829c2fcf355db6388c2746ae91932290392b60cac08131",
+  "DataPacks/core/tbgasconfigattributesets.json": "03e9846a9cd030de60df8699ae41ab4364d4b2c4093c04a882f3aa58840b1433",
+  "Generated/AscRow.cs": "e7db058fe962cbb08fe5a054cb4a65346c01cdb27082a0b307f4f6c6a5542a13",
+  "Generated/AttributeRow.cs": "00f09f9b352321b274c18a500d639a3fdc67c6a70a146e867c456805ab119585",
+  "Generated/AttributeSetRow.cs": "6649fd19caf942012e4bfc827659bfa30b99edcc94aff1bad30d8569f986088f",
+  "Generated/ConfigPackRegistration.cs": "8d18387d3173cc95bb31c958ee3129bd6b3c30bd6e14a63d1f555f3cd4c0d076",
+  "Generated/Tables.cs": "26e259bbca6aa5c8e6ea5e4e20278e6fbff8f2278c3ddfecbe164ff80d4b5361",
+  "Generated/TbGasConfigAscs.cs": "b208e107731102f734325efc87da507b773567b37a099e1e3aa9b64fd65e6135",
+  "Generated/TbGasConfigAttributeSets.cs": "692d227d29803007037cc50047c28d9b86c04fa8509aa8c9b0cc8b1ed35a01f5",
+  "Generated/TbGasConfigAttributes.cs": "377e5e8f8e4cd6538302e9a57746790e816ea72a25cdb3af487c9d0759a08034"
+}

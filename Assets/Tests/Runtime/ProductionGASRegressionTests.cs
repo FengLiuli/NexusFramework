@@ -38,6 +38,282 @@ namespace NexusFramework.GAS.Tests.Runtime
         private const float InitialHealth = 40f;
         private const float Damage = 9f;
 
+        [Test]
+        public void EnablingExistingCarrierKeepsItsRootAndDestroyingItReclaimsBattleState()
+        {
+            using var host = new Host(30f, useTimeline: true);
+            using var other = new Host(50f, useTimeline: false, instanceId: 1);
+            var presentation = new UnityEngine.GameObject("GAS Regression Actor");
+            try
+            {
+                host.Initialize();
+                var carriers = host.GetService<ICarrierService>();
+                var tags = host.GetService<ITagService>();
+                var type = carriers.RegisterType(ActorType);
+                Assert.That(host.TryBeginFrame(), Is.True);
+                var manager = host.GetService<IAbilityWorldService>().EntityManager;
+                var create = RequireQueued(carriers.Submit(new[] { CarrierOperation.CreateCarrier(ActorType) }));
+                Advance(host);
+                var actor = create.Results.Single().CarrierId;
+                AssertSucceeded(create, actor);
+                var ecsCarriers = (ECSCarrierService)carriers;
+                Assert.That(ecsCarriers.TryGetStoredEntity(actor, out var root), Is.True);
+                Assert.That(host.TryGetGASLevel(actor, out _), Is.False);
+                Assert.That(manager.HasComponent<CAscBasicData>(root), Is.False);
+
+                AssertSucceededAfterAdvance(host, host.RequestEnableGASCarrier(actor, ActorConfig, presentation), actor);
+                var reference = presentation.GetComponent<GASEntityRef>();
+                Assert.That(reference, Is.Not.Null);
+                var resolver = reference.Resolver;
+                Assert.That(ecsCarriers.TryGetStoredEntity(actor, out var enabledRoot), Is.True);
+                Assert.That(enabledRoot, Is.EqualTo(root));
+                Assert.That(resolver.GetEntity(presentation), Is.EqualTo(root));
+                Assert.That(resolver.GetGameObject(root), Is.SameAs(presentation));
+                Assert.That(carriers.GetCarriersByType(type), Is.EqualTo(new[] { actor }));
+                Assert.That(carriers.TotalCarrierCount, Is.EqualTo(1));
+                using var roots = manager.CreateEntityQuery(ComponentType.ReadOnly<CAscBasicData>());
+                using (var enabledRoots = roots.ToEntityArray(Allocator.Temp))
+                    Assert.That(enabledRoots.ToArray(), Is.EqualTo(new[] { root }));
+                Assert.That(host.TryGetGASLevel(actor, out var level), Is.True);
+                Assert.That(level, Is.EqualTo(ActorLevel));
+                Assert.That(ReadAttribute(host, actor, Mana), Is.EqualTo(30f));
+                Assert.That(ReadRegisteredAttribute(host, actor, Mana), Is.EqualTo(30d));
+
+                var survivor = SpawnActor(host);
+                var otherActor = CreateActor(other);
+                Assert.That(otherActor, Is.EqualTo(actor));
+                Assert.That(other.GetService<IAbilityWorldService>().EntityManager.World, Is.Not.SameAs(manager.World));
+                var activated = new List<GASAbilityActivatedEvent>();
+                var otherActivated = new List<GASAbilityActivatedEvent>();
+                host.RegisterEvent<GASAbilityActivatedEvent>(activated.Add);
+                other.RegisterEvent<GASAbilityActivatedEvent>(otherActivated.Add);
+
+                const int sourcedBuff = 22;
+                const int independentBuff = 23;
+                var config = host.GetModel<ConfigModel>();
+                RegisterBuff(config, sourcedBuff, 5f, new[] { MarkChild }, Shared);
+                RegisterBuff(config, independentBuff, 3f, new[] { Element }, Removed);
+                var activeEffect = RequireQueued(host.RequestApplyEffect(sourcedBuff, survivor, source: actor));
+                var unaffectedEffect = RequireQueued(host.RequestApplyEffect(independentBuff, survivor, source: survivor));
+                var activeAbility = RequireQueued(host.RequestActivateAbility(actor, FirstAbility));
+                Advance(host);
+                AssertSucceeded(activeEffect, survivor);
+                AssertSucceeded(unaffectedEffect, survivor);
+                AssertSucceeded(activeAbility, actor);
+                Assert.That(activated.Select(evt => (evt.CarrierId, evt.AbilityCode, evt.Success)),
+                    Is.EqualTo(new[] { (actor, FirstAbility, true) }));
+                Assert.That(otherActivated, Is.Empty);
+                Assert.That(ReadAttribute(host, survivor, Health), Is.EqualTo(InitialHealth + 8f));
+                Assert.That(tags.FindCarriersWithTag(SharedTag), Is.EqualTo(new[] { survivor }));
+                Assert.That(tags.FindCarriersWithTag(RemovedTag), Is.EqualTo(new[] { survivor }));
+
+                using var abilities = manager.GetBuffer<BAbility>(root).ToNativeArray(Allocator.Temp);
+                Assert.That(abilities.Length, Is.EqualTo(2));
+                Assert.That(abilities.Count(entry => manager.HasComponent<CAbilityActive>(entry.Ability)), Is.EqualTo(1));
+                var costPrototypes = abilities.Select(entry =>
+                    manager.GetComponentData<CAbilityCost>(entry.Ability).ProtoGameplayEffectCost).ToArray();
+                Assert.That(costPrototypes.All(manager.Exists), Is.True);
+                using var effects = manager.CreateEntityQuery(ComponentType.ReadOnly<CEffectInUsage>());
+                using var applied = effects.ToEntityArray(Allocator.Temp);
+                var effect = applied.Single(entity => manager.GetComponentData<CEffectInUsage>(entity).Source == root);
+                var retained = applied.Single(entity => entity != effect);
+                var survivorRoot = manager.GetComponentData<CEffectInUsage>(effect).Target;
+                Assert.That(manager.GetComponentData<CEffectInUsage>(retained).Source, Is.EqualTo(survivorRoot));
+                Assert.That(manager.GetComponentData<CDuration>(effect).active, Is.True);
+                Assert.That(manager.GetComponentData<CDuration>(retained).active, Is.True);
+                Assert.That(manager.GetBuffer<BGameplayEffect>(survivorRoot).Length, Is.EqualTo(2));
+
+                // 不推进逻辑时钟：让效果命令先完成受理，但其 ECS 请求仍未被效果系统消费。
+                var pendingEffect = RequireQueued(host.RequestApplyEffect(sourcedBuff, survivor, source: actor));
+                host.EndFrame(0f);
+                Assert.That(host.TryBeginFrame(), Is.True);
+                AssertSucceeded(pendingEffect, survivor);
+                using var pendingEffects = effects.ToEntityArray(Allocator.Temp);
+                var pending = pendingEffects.Single(entity => entity != effect && entity != retained);
+                Assert.That(manager.HasComponent<WipInstantiateEffect>(pending), Is.True);
+
+                var blockedAbility = RequireQueued(host.RequestActivateAbility(actor, SecondAbility));
+                var destroy = RequireQueued(host.RequestDestroyGASCarrier(actor));
+                Assert.That(blockedAbility.ExecutionFrame, Is.EqualTo(destroy.ExecutionFrame));
+                host.EndFrame(FixedStep);
+                Assert.That(destroy.IsCompleted, Is.False);
+                Assert.That(carriers.IsCarrierValid(actor), Is.True);
+                Assert.That(host.TryBeginFrame(), Is.True);
+                AssertSucceeded(destroy, actor);
+                Assert.That(blockedAbility.IsCompleted, Is.True);
+                Assert.That(blockedAbility.Results.Single().Status, Is.EqualTo(CarrierOperationStatus.Conflict));
+                Assert.That(carriers.IsCarrierValid(actor), Is.False);
+                Assert.That(carriers.GetCarriersByType(type), Is.EqualTo(new[] { survivor }));
+                Assert.That(host.TryGetGASLevel(actor, out _), Is.False);
+                Assert.That(host.TryGetAttribute(actor, Stats, Mana, out _), Is.False);
+                Assert.That(ReadKeyed(host, actor, Stats, Mana, out _), Is.False);
+                Assert.That(manager.Exists(root), Is.False);
+                Assert.That(ecsCarriers.TryGetStoredEntity(actor, out _), Is.False);
+                Assert.That(abilities.All(entry => !manager.Exists(entry.Ability)), Is.True);
+                Assert.That(costPrototypes.All(prototype => !manager.Exists(prototype)), Is.True);
+                Assert.That(manager.Exists(effect), Is.False);
+                Assert.That(manager.Exists(pending), Is.False);
+                Assert.That(manager.Exists(retained), Is.True);
+                Assert.That(effects.CalculateEntityCount(), Is.EqualTo(1));
+                using (var remaining = manager.GetBuffer<BGameplayEffect>(survivorRoot).ToNativeArray(Allocator.Temp))
+                    Assert.That(remaining.Select(entry => entry.GameplayEffect), Is.EqualTo(new[] { retained }));
+                Assert.That(ReadAttribute(host, survivor, Health), Is.EqualTo(InitialHealth + 3f));
+                Assert.That(tags.FindCarriersWithTag(SharedTag), Is.Empty);
+                Assert.That(tags.FindCarriersWithTag(RemovedTag), Is.EqualTo(new[] { survivor }));
+                Assert.That(reference.Entity, Is.EqualTo(Entity.Null));
+                Assert.That(resolver.GetGameObject(root), Is.Null);
+                Assert.That(resolver.GetEntity(presentation), Is.EqualTo(Entity.Null));
+
+                for (var frame = 0; frame <= TaskFrame + 1; frame++) Advance(host);
+                Assert.That(activated, Has.Count.EqualTo(1));
+                Assert.That(effects.CalculateEntityCount(), Is.EqualTo(1));
+                Assert.That(ReadAttribute(host, survivor, Health), Is.EqualTo(InitialHealth + 3f));
+                Assert.That(ReadAttribute(other, otherActor, Mana), Is.EqualTo(50f));
+                AssertSucceededAfterAdvance(other, other.RequestActivateAbility(otherActor, SecondAbility), otherActor);
+                Assert.That(otherActivated.Select(evt => (evt.CarrierId, evt.AbilityCode, evt.Success)),
+                    Is.EqualTo(new[] { (otherActor, SecondAbility, true) }));
+                Assert.That(ReadAttribute(other, otherActor, Mana), Is.EqualTo(50f - Cost));
+                Assert.That(activated, Has.Count.EqualTo(1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(presentation);
+            }
+        }
+
+        public enum ImmediateCooldownCase { LaterTag, Immune, Inactive, NonShared, StackingOverflow }
+
+        [TestCase(ImmediateCooldownCase.LaterTag)]
+        [TestCase(ImmediateCooldownCase.Immune)]
+        [TestCase(ImmediateCooldownCase.Inactive)]
+        [TestCase(ImmediateCooldownCase.NonShared)]
+        [TestCase(ImmediateCooldownCase.StackingOverflow)]
+        public void SameTickImmediateCooldownOnlyBlocksForItsOwnSuccessfulApplication(ImmediateCooldownCase scenario)
+        {
+            const float initialMana = 30f;
+            using var host = new Host(initialMana, useTimeline: false, useCooldown: true, cooldownCase: scenario);
+            var actor = CreateActor(host);
+            var manager = host.GetService<IAbilityWorldService>().EntityManager;
+            var tags = host.GetService<ITagService>();
+            if (scenario == ImmediateCooldownCase.StackingOverflow)
+            {
+                host.GetModel<ConfigModel>().RegisterEffect(DamageEffect, new GameplayEffectComponentConfig[]
+                {
+                    new ConfDuration { duration = CooldownFrames, timeUnit = TimeUnit.Frame }, Host.CooldownStack()
+                });
+                AssertSucceededAfterAdvance(host, host.RequestApplyEffect(DamageEffect, actor, source: actor), actor);
+            }
+            var activations = new List<GASAbilityActivatedEvent>();
+            host.RegisterEvent<GASAbilityActivatedEvent>(activations.Add);
+            using var timer = manager.CreateEntityQuery(ComponentType.ReadOnly<GlobalTimer>());
+            var before = timer.GetSingleton<GlobalTimer>().Frame;
+            var first = RequireQueued(host.RequestActivateAbility(actor, FirstAbility));
+            var second = RequireQueued(host.RequestActivateAbility(actor, SecondAbility));
+            Assert.That(first.ExecutionFrame, Is.EqualTo(second.ExecutionFrame));
+            Assert.That(tags.HasExactTag(actor, CooldownTag), Is.False);
+            host.EndFrame(FixedStep);
+            Assert.That(timer.GetSingleton<GlobalTimer>().Frame, Is.EqualTo(before + 1));
+            Assert.That(first.IsCompleted || second.IsCompleted, Is.False);
+            Assert.That(tags.HasExactTag(actor, CooldownTag), Is.False);
+            Assert.That(activations, Is.Empty);
+            Assert.That(ReadAttribute(host, actor, Mana), Is.EqualTo(initialMana));
+            Assert.That(host.TryBeginFrame(), Is.True);
+            AssertSucceeded(first, actor);
+            AssertSucceeded(second, actor);
+            Assert.That(activations.Select(evt => (evt.CarrierId, evt.AbilityCode, evt.Success)),
+                Is.EquivalentTo(new[] { (actor, FirstAbility, true), (actor, SecondAbility, true) }));
+            Assert.That(ReadAttribute(host, actor, Mana), Is.EqualTo(initialMana - 2 * Cost));
+
+            using var query = manager.CreateEntityQuery(ComponentType.ReadOnly<CEffectInUsage>(), ComponentType.ReadOnly<CDuration>());
+            using var effects = query.ToEntityArray(Allocator.Temp);
+            var active = effects.Count(effect => manager.GetComponentData<CDuration>(effect).active);
+            Assert.That(tags.HasExactTag(actor, CooldownTag), Is.EqualTo(scenario is ImmediateCooldownCase.LaterTag or ImmediateCooldownCase.NonShared));
+            switch (scenario)
+            {
+                case ImmediateCooldownCase.LaterTag:
+                    Assert.That(activations.Select(evt => evt.AbilityCode), Is.EqualTo(new[] { FirstAbility, SecondAbility }));
+                    Assert.That(tags.HasExactTag(actor, "test.gas.dispel.mark.poison"), Is.True);
+                    Assert.That((effects.Length, active), Is.EqualTo((1, 1)));
+                    var source = manager.GetComponentData<CCreatedByAbility>(effects[0]).sourceAbility;
+                    Assert.That(manager.GetComponentData<CAbilityBaseInfo>(source).Code, Is.EqualTo(SecondAbility));
+                    break;
+                case ImmediateCooldownCase.Immune:
+                    Assert.That((effects.Length, active), Is.EqualTo((0, 0)));
+                    break;
+                case ImmediateCooldownCase.Inactive:
+                    Assert.That((effects.Length, active), Is.EqualTo((2, 0)));
+                    break;
+                case ImmediateCooldownCase.NonShared:
+                    Assert.That(tags.HasExactTag(actor, RemovedTag), Is.True);
+                    Assert.That((effects.Length, active), Is.EqualTo((2, 2)));
+                    break;
+                case ImmediateCooldownCase.StackingOverflow:
+                    Assert.That((effects.Length, active), Is.EqualTo((1, 1)));
+                    Assert.That(manager.GetComponentData<CStacking>(effects[0]).StackCount, Is.EqualTo(1));
+                    Assert.That(manager.HasComponent<CCreatedByAbility>(effects[0]), Is.False);
+                    break;
+            }
+        }
+
+        [TestCase(false, TestName = "SameTickSharedCooldownBlocksAfterImmediateCooldownTask")]
+        [TestCase(true, TestName = "SameTickSharedCooldownAllowsBothBeforeTimelineCooldownTask")]
+        public void SameTickSharedCooldownUsesItsConfiguredTrigger(bool useTimeline)
+        {
+            const float initialMana = 30f;
+            using var host = new Host(initialMana, useTimeline, useCooldown: true);
+            var actor = CreateActor(host);
+            var tags = host.GetService<ITagService>();
+            var manager = host.GetService<IAbilityWorldService>().EntityManager;
+            using var timer = manager.CreateEntityQuery(ComponentType.ReadOnly<GlobalTimer>());
+            var frame = timer.GetSingleton<GlobalTimer>().Frame;
+            var activated = new List<GASAbilityActivatedEvent>();
+            var changes = new List<GASAttributeChangedEvent>();
+            host.RegisterEvent<GASAbilityActivatedEvent>(activated.Add);
+            host.RegisterEvent<GASAttributeChangedEvent>(changes.Add);
+
+            var first = RequireQueued(host.RequestActivateAbility(actor, FirstAbility));
+            var second = RequireQueued(host.RequestActivateAbility(actor, SecondAbility));
+            Assert.That(first.ExecutionFrame, Is.EqualTo(second.ExecutionFrame));
+            Assert.That(tags.HasExactTag(actor, CooldownTag), Is.False);
+            host.EndFrame(FixedStep);
+            Assert.That(timer.GetSingleton<GlobalTimer>().Frame, Is.EqualTo(frame + 1));
+            Assert.That(first.IsCompleted || second.IsCompleted, Is.False);
+            Assert.That(activated, Is.Empty);
+            Assert.That(changes, Is.Empty);
+            Assert.That(tags.HasExactTag(actor, CooldownTag), Is.False);
+            Assert.That(ReadAttribute(host, actor, Mana), Is.EqualTo(initialMana));
+            Assert.That(host.TryBeginFrame(), Is.True);
+            AssertSucceeded(first, actor);
+            AssertSucceeded(second, actor);
+
+            var codes = activated.Select(evt => evt.AbilityCode).ToArray();
+            using var active = manager.CreateEntityQuery(ComponentType.ReadOnly<CAbilityActive>());
+            Assert.That(activated.All(evt => evt.CarrierId == actor && evt.Success), Is.True);
+            Assert.That(tags.HasExactTag(actor, CooldownTag), Is.EqualTo(!useTimeline));
+            var observed = (Activations: codes.Length, ActiveAbilities: active.CalculateEntityCount(), Mana: ReadAttribute(host, actor, Mana));
+            if (!useTimeline)
+            {
+                Assert.That(observed, Is.EqualTo((1, 1, initialMana - Cost)),
+                    "The second activation must observe the shared cooldown.");
+                Assert.That(codes[0], Is.EqualTo(FirstAbility).Or.EqualTo(SecondAbility));
+                return;
+            }
+            Assert.That(observed, Is.EqualTo((2, 2, initialMana)));
+            Assert.That(codes, Is.EquivalentTo(new[] { FirstAbility, SecondAbility }));
+            if (!useTimeline) return;
+
+            // 时间轴任务尚未到点时，两次判定都不应凭空获得冷却；到点后才发布已配置的效果。
+            for (var relativeFrame = 0; relativeFrame < TaskFrame; relativeFrame++)
+            {
+                Assert.That(tags.HasExactTag(actor, CooldownTag), Is.False);
+                Assert.That(changes, Is.Empty);
+                Advance(host);
+            }
+            Assert.That(tags.HasExactTag(actor, CooldownTag), Is.True);
+            Assert.That(ReadAttribute(host, actor, Mana), Is.EqualTo(initialMana - 2 * Cost));
+            Assert.That(activated, Has.Count.EqualTo(2));
+        }
+
         [TestCase(10f, 1, TestName = "SameTickActivationBlocksAfterManaIsSpent")]
         [TestCase(20f, 2, TestName = "SameTickActivationAllowsBothWhenManaCoversBothCosts")]
         public void SameTickActivationUsesRemainingMana(float initialMana, int expectedActivations)
@@ -639,7 +915,11 @@ namespace NexusFramework.GAS.Tests.Runtime
         public sealed class ImmediateCostLogic : AbilityLogicBase<XParamNone>
         {
             public ImmediateCostLogic(Entity ability, IArchitecture architecture) : base(ability, architecture) { }
-            public override void ActivateAbility(GlobalTimer timer) => new TaskDoCost(this).Begin(0);
+            public override void ActivateAbility(GlobalTimer timer)
+            {
+                new TaskDoCost(this).Begin(0);
+                new TaskDoCooldown(this).Begin(0);
+            }
             public override void CancelAbility(GlobalTimer timer) { }
             public override void EndAbility(GlobalTimer timer) { }
             public override void AbilityTick(GlobalTimer timer) { }
@@ -651,8 +931,12 @@ namespace NexusFramework.GAS.Tests.Runtime
             private readonly bool _useTimeline;
             private readonly bool _useCooldown;
 
-            internal Host(float initialMana, bool useTimeline, bool useCooldown = false) =>
-                (_initialMana, _useTimeline, _useCooldown) = (initialMana, useTimeline, useCooldown);
+            private readonly ImmediateCooldownCase? _cooldownCase;
+
+            internal Host(float initialMana, bool useTimeline, bool useCooldown = false, byte instanceId = 0,
+                ImmediateCooldownCase? cooldownCase = null)
+                : base(instanceId) => (_initialMana, _useTimeline, _useCooldown, _cooldownCase) =
+                    (initialMana, useTimeline, useCooldown, cooldownCase);
 
             protected override float BattleFixedStep => FixedStep;
 
@@ -663,8 +947,8 @@ namespace NexusFramework.GAS.Tests.Runtime
                 var logic = _useTimeline ? typeof(ALTimeline) : typeof(ImmediateCostLogic);
                 AbilityLogicFactory.Register(logic.FullName, logic);
                 if (_useTimeline) RegisterTimeline(model);
-                model.RegisterAbility(FirstAbility, AbilityConfig(logic.FullName));
-                model.RegisterAbility(SecondAbility, AbilityConfig(logic.FullName));
+                model.RegisterAbility(FirstAbility, AbilityConfig(logic.FullName, FirstAbility));
+                model.RegisterAbility(SecondAbility, AbilityConfig(logic.FullName, SecondAbility));
                 model.RegisterAttrSetDef(Stats, new AttrSetDef
                 {
                     AttrSetCode = Stats,
@@ -685,7 +969,8 @@ namespace NexusFramework.GAS.Tests.Runtime
                 });
                 model.RegisterAscConfig(ActorConfig, new AscConfigData
                 {
-                    Level = ActorLevel, AttrSetIds = new[] { Stats, ResourcesConfigId, 999 }, AbilityIds = new[] { FirstAbility, SecondAbility }
+                    Level = ActorLevel, AttrSetIds = new[] { Stats, ResourcesConfigId, 999 }, AbilityIds = new[] { FirstAbility, SecondAbility },
+                    Tags = _cooldownCase == ImmediateCooldownCase.Immune ? new[] { MarkChild } : null
                 });
                 model.RegisterTagHierarchy(new TagHierarchyData
                 {
@@ -703,7 +988,7 @@ namespace NexusFramework.GAS.Tests.Runtime
                 });
             }
 
-            private AbilityComponentConfig[] AbilityConfig(string logic)
+            private AbilityComponentConfig[] AbilityConfig(string logic, int ability)
             {
                 var configs = new List<AbilityComponentConfig>
                 {
@@ -713,18 +998,41 @@ namespace NexusFramework.GAS.Tests.Runtime
                     },
                     new ConfAbilityCost { CostComponentConfigs = Subtract(Mana, Cost) }
                 };
+                if (_cooldownCase == ImmediateCooldownCase.LaterTag)
+                    configs.Add(new ConfAbilityActivationOwnedTags { tags = ability == SecondAbility ? new[] { MarkChild } : System.Array.Empty<int>() });
                 if (_useCooldown)
-                    configs.Add(new ConfAbilityCooldown
+                {
+                    var tagCode = _cooldownCase == ImmediateCooldownCase.NonShared && ability == SecondAbility ? Removed : CooldownTagCode;
+                    var effect = new List<GameplayEffectComponentConfig>
                     {
-                        Cooldown = CooldownFrames,
-                        CooldownComponentConfigs = new GameplayEffectComponentConfig[]
-                        {
-                            new ConfDuration { duration = CooldownFrames, timeUnit = TimeUnit.Frame },
-                            new ConfEffectGrantedTags { tags = new[] { CooldownTagCode } }
-                        }
-                    });
+                        new ConfDuration { duration = CooldownFrames, timeUnit = TimeUnit.Frame },
+                        new ConfEffectGrantedTags { tags = new[] { tagCode } }
+                    };
+                    switch (_cooldownCase)
+                    {
+                        case ImmediateCooldownCase.LaterTag:
+                            effect.Add(new ConfApplicationRequiredTags { all = new[] { MarkParent } });
+                            break;
+                        case ImmediateCooldownCase.Immune:
+                            effect.Add(new ConfEffectImmunityTags { all = new[] { MarkParent } });
+                            break;
+                        case ImmediateCooldownCase.Inactive:
+                            effect.Add(new ConfOngoingRequiredTags { all = new[] { MarkParent } });
+                            break;
+                        case ImmediateCooldownCase.StackingOverflow:
+                            effect.Add(CooldownStack());
+                            break;
+                    }
+                    configs.Add(new ConfAbilityCooldown { Cooldown = CooldownFrames, CooldownComponentConfigs = effect.ToArray() });
+                }
                 return configs.ToArray();
             }
+
+            internal static ConfStacking CooldownStack() => new()
+            {
+                StackType = EffectStackType.AggregateByTarget, StackingCode = CooldownTagCode,
+                LimitCount = 1, denyOverflowApplication = true, overflowEffects = System.Array.Empty<GameplayEffectComponentConfig[]>()
+            };
 
             private void RegisterTimeline(ConfigModel model)
             {

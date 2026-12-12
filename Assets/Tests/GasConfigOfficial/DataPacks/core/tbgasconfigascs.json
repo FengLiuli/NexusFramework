@@ -1,0 +1,8 @@
+[
+  {
+    "ID": "core:gas.asc.scout",
+    "is_void": false,
+    "level": 3,
+    "attribute_set_id": "core:gas.set.vitals"
+  }
+]

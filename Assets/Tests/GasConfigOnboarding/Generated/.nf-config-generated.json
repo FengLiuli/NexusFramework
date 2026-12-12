@@ -1,0 +1,12 @@
+{
+  "DataPacks/com.nexus.gasprobe/tbgasonboardingascs.json": "de4c34e73d30c3059d99d7385e825a2fe7067ba7cdee70e9a359f4719aac87fd",
+  "DataPacks/com.nexus.gasprobe/tbgasonboardingattrsets.json": "5a26e412d6cbd29e5247a10038d17a064f0f674ff873f130302e5c9b82b53071",
+  "DataPacks/core/tbgasonboardingascs.json": "8e4a3d64d63f8be53a1ee6150e17e0660cd5736485720825b461a369f65d2beb",
+  "DataPacks/core/tbgasonboardingattrsets.json": "074ca47050b4dc9a87efc70b6a7e8abe0156ce376a7e89c4d334e18c22b78be4",
+  "Generated/AscRow.cs": "463bb7482f910c28a91bc82748cdb34251ede9856c215967e8619dd1b4e3ed15",
+  "Generated/AttributeSetRow.cs": "957e86bc8023f68a9d8b0233dd42a20c596039919067dc179fdc9edb8f397acb",
+  "Generated/ConfigPackRegistration.cs": "bc4db5218b77d8f755d5c25878f48d2182e2627ef31f8dcecaf7fabccb9f25ad",
+  "Generated/Tables.cs": "5ddfeeb90c1f0fd487cf575afe11cc2463b9ed00215e65f77f7e7782fd5d221c",
+  "Generated/Tbgasonboardingascs.cs": "13a67b84dd105fd9cd10fcef5664988fead881ee36b7186df0888955d9b9265a",
+  "Generated/Tbgasonboardingattrsets.cs": "e1241df86873d4713dc87ffd9bd200b00e0a7178b56724d3131a047cb39960bf"
+}

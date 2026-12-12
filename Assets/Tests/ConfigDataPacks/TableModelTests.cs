@@ -432,6 +432,92 @@ namespace NexusFramework.Config.Tests
         }
 
         [Test]
+        public void ExternalHostWithoutCoordinatorCanRegisterAndRead()
+        {
+            using IArchitecture host = new ExternalHost();
+            Assert.That(host, Is.Not.InstanceOf<Architecture>());
+            Assert.That(host, Is.Not.InstanceOf<IArchitectureLifecycleCoordinator>());
+            host.Initialize();
+            var model = host.GetModel<TableModel>();
+            var source = new ProbeSource((_, _) => Rows(Item(ItemKey, 12)));
+            var result = model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems)), source);
+            Assert.That(result.Tables.Single().Status, Is.EqualTo(DataPackTableStatus.Created));
+            var reader = model.GetTable<ItemRow>(ItemTable);
+            Assert.That(reader.Get(ItemKey).StackLimit, Is.EqualTo(12));
+
+            host.Shutdown();
+            Assert.That(reader.Count, Is.Zero);
+            AssertRejected(model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems)), source),
+                DataPackDiagnosticCode.NotInitialized);
+            Assert.That(source.Loads, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ExternalCoordinatorClosesOnlyAfterAllTablesSettle()
+        {
+            using var host = new CoordinatedExternalHost();
+            host.Initialize();
+            var model = host.GetModel<TableModel>();
+            var entry = Entry("core", 0, Table(ItemTable, sItems), Table(EffectTable, sEffects));
+            var trace = new List<string>();
+            ShutdownRequest request = null;
+            DataPackRegisterResult duringLoad = null;
+            DataPackRegisterResult duringCleanup = null;
+            var queuedInsideLoad = false;
+            var pendingAtNextLoad = false;
+            var itemAtNextLoad = 0;
+            ITableReader<EffectRow> finalTable = null;
+            var finalDamageBeforeCleanup = 0;
+            var finalRowsAfterCleanup = -1;
+            host.BeforeCleanup = () =>
+            {
+                trace.Add("Before cleanup");
+                finalTable = model.GetTable<EffectRow>(EffectTable);
+                finalDamageBeforeCleanup = finalTable?.Get(EffectKey)?.Damage ?? -1;
+                duringCleanup = model.RegisterDataPack(entry);
+            };
+            var source = new ProbeSource((_, name) =>
+            {
+                if (name == ItemTable)
+                {
+                    trace.Add("First load");
+                    request = host.RequestShutdown(() =>
+                    {
+                        trace.Add("Shutdown complete");
+                        finalRowsAfterCleanup = finalTable?.Count ?? -1;
+                    });
+                    queuedInsideLoad = request.State == ShutdownRequestState.Queued && !request.IsCompleted &&
+                        host.State == ArchitectureState.Initialized && model.Initialized;
+                    duringLoad = model.RegisterDataPack(entry);
+                    return Rows(Item(ItemKey, 12));
+                }
+                trace.Add("Second load");
+                pendingAtNextLoad = request is { IsCompleted: false } && host.IsClosing && model.Initialized;
+                itemAtNextLoad = model.GetTable<ItemRow>(ItemTable)?.Get(ItemKey)?.StackLimit ?? -1;
+                return Rows(Effect(EffectKey, ItemKey, 3));
+            });
+
+            var result = model.RegisterDataPack(entry, source);
+            trace.Add("Registration returned");
+
+            Assert.That(queuedInsideLoad, Is.True);
+            AssertRejected(duringLoad, DataPackDiagnosticCode.RegistrationInProgress);
+            Assert.That(pendingAtNextLoad, Is.True);
+            Assert.That(itemAtNextLoad, Is.EqualTo(12));
+            Assert.That(finalDamageBeforeCleanup, Is.EqualTo(3));
+            AssertRejected(duringCleanup, DataPackDiagnosticCode.NotInitialized);
+            Assert.That(finalRowsAfterCleanup, Is.Zero);
+            Assert.That(trace, Is.EqualTo(new[] { "First load", "Second load", "Before cleanup", "Shutdown complete", "Registration returned" }));
+            Assert.That(result.Tables.Select(table => table.Status), Is.EqualTo(new[] { DataPackTableStatus.Created, DataPackTableStatus.Created }));
+            Assert.That(request.Success, Is.True, request.Error?.ToString());
+            Assert.That(host.HasProtectedExecution, Is.False);
+            Assert.That(host.State, Is.EqualTo(ArchitectureState.Shutdown));
+            Assert.That(model.Architecture, Is.Null);
+            AssertRejected(model.RegisterDataPack(entry, source), DataPackDiagnosticCode.NotInitialized);
+            Assert.That(source.Loads, Is.EqualTo(2));
+        }
+
+        [Test]
         public void AStringNodeWithNullValueCannotReplaceAnExistingRow()
         {
             Register("core", 0, EffectTable, sEffects, Rows(Effect(EffectKey, ItemKey, 3)));
@@ -562,6 +648,108 @@ namespace NexusFramework.Config.Tests
                 return mLoad(packId, dataName);
             }
         }
+        // 只实现夹具实际使用的宿主职责，不借用 Architecture 的关闭实现。
+        private class ExternalHost : IArchitecture
+        {
+            private readonly TableModel mModel = new();
+
+            public byte ArchitectureId => 0;
+            public string ArchitectureType => "ExternalConfigTest";
+            public ArchitectureState State { get; private set; }
+            internal Action BeforeCleanup { get; set; }
+
+            public void Initialize()
+            {
+                State = ArchitectureState.Initializing;
+                mModel.Architecture = this;
+                ((ICanInit)mModel).Init();
+                mModel.Initialized = true;
+                State = ArchitectureState.Initialized;
+            }
+
+            public void Shutdown()
+            {
+                if (State != ArchitectureState.Initialized) return;
+                BeforeCleanup?.Invoke();
+                State = ArchitectureState.Shutting;
+                mModel.Deinit();
+                mModel.Initialized = false;
+                mModel.Architecture = null;
+                State = ArchitectureState.Shutdown;
+            }
+
+            public void Dispose() => Shutdown();
+            public T GetModel<T>() where T : class, IModel => mModel as T;
+            public void Pause() => throw new NotSupportedException();
+            public void Resume() => throw new NotSupportedException();
+            public void RegisterService<T>(T service) where T : IService => throw new NotSupportedException();
+            public void RegisterModel<T>(T model) where T : IModel => throw new NotSupportedException();
+            public void RegisterUtility<T>(T utility) where T : IUtility => throw new NotSupportedException();
+            public T GetService<T>() where T : class, IService => throw new NotSupportedException();
+            public T GetUtility<T>() where T : class, IUtility => throw new NotSupportedException();
+            public void SendCommand<T>(T command) where T : ICommand => throw new NotSupportedException();
+            public TResult SendCommand<TResult>(ICommand<TResult> command) => throw new NotSupportedException();
+            public TResult SendQuery<TResult>(IQuery<TResult> query) => throw new NotSupportedException();
+            public void SendEvent<T>(T e) where T : struct => throw new NotSupportedException();
+            public IUnRegister RegisterEvent<T>(Action<T> onEvent) where T : struct => throw new NotSupportedException();
+            public void UnregisterEvent<T>(Action<T> onEvent) where T : struct => throw new NotSupportedException();
+        }
+
+        private sealed class CoordinatedExternalHost : ExternalHost, IArchitectureLifecycleCoordinator
+        {
+            private int mExecutionDepth;
+            private Action mPendingShutdown;
+            public bool IsClosing { get; private set; }
+            public bool HasProtectedExecution => mExecutionDepth > 0;
+
+            public IDisposable ProtectExecution()
+            {
+                mExecutionDepth++;
+                return new ExecutionScope(this);
+            }
+
+            public ShutdownRequest RequestShutdown(Action onSuccessfulShutdown = null)
+            {
+                if (IsClosing || State != ArchitectureState.Initialized) return ShutdownRequest.Rejected;
+                IsClosing = true;
+                if (!HasProtectedExecution) return ShutdownRequest.Completed(FinishShutdown(onSuccessfulShutdown));
+                var request = ShutdownRequest.CreateQueued(out var complete);
+                mPendingShutdown = () => complete(FinishShutdown(onSuccessfulShutdown));
+                return request;
+            }
+
+            private Exception FinishShutdown(Action onSuccessfulShutdown)
+            {
+                try
+                {
+                    Shutdown();
+                    onSuccessfulShutdown?.Invoke();
+                    return null;
+                }
+                catch (Exception ex) { return ex; }
+            }
+
+            bool IArchitectureLifecycleCoordinator.IsLifecycleTransitioning => throw new NotSupportedException();
+            IDisposable IArchitectureLifecycleCoordinator.ProtectNotification() => throw new NotSupportedException();
+            void IArchitectureLifecycleCoordinator.SendProtectedEvent<T>(T e) => throw new NotSupportedException();
+            bool IArchitectureLifecycleCoordinator.IsInitializing(ICanInit component) => throw new NotSupportedException();
+            bool IArchitectureLifecycleCoordinator.IsDeinitializing(ICanInit component) => throw new NotSupportedException();
+            void IArchitectureLifecycleCoordinator.RegisterShutdownPreparation(Action prepare) => throw new NotSupportedException();
+
+            private sealed class ExecutionScope : IDisposable
+            {
+                private readonly CoordinatedExternalHost mHost;
+                internal ExecutionScope(CoordinatedExternalHost host) => mHost = host;
+                public void Dispose()
+                {
+                    if (--mHost.mExecutionDepth != 0) return;
+                    var shutdown = mHost.mPendingShutdown;
+                    mHost.mPendingShutdown = null;
+                    shutdown?.Invoke();
+                }
+            }
+        }
+
         private sealed class CustomLifecycleHost : ConfigTestArchitecture, IArchitectureLifecycleCoordinator
         {
             internal CustomLifecycleHost() : base(null) { }

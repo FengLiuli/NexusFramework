@@ -1,0 +1,5 @@
+{
+    "name": "NexusFramework.GAS.Config",
+    "references": ["NexusFramework", "NexusFramework.Config", "NexusFramework.GAS", "NexusFramework.ECS"],
+    "autoReferenced": false
+}
