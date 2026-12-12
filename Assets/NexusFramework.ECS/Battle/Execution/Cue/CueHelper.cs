@@ -164,8 +164,12 @@ namespace NexusFramework.GAS.ECS
                 entityManager.SetComponentEnabled<ECCuePlayable>(cueEntity, true);
         }
 
-        private static bool EvaluateAscTagRequirement(EntityManager entityManager, Entity asc, in TagRequirementData requirement)
+        private static bool EvaluateAscTagRequirement(EntityManager entityManager, Entity asc,
+            in TagRequirementData requirement, BattleTags.Context context)
         {
+            if (context != null) return BattleTags.EvaluateRequirement(entityManager, asc, requirement, context, default);
+
+            // 未安装生产 Tag 上下文的宿主保留原来的固定 Tag 精确匹配。
             bool passAll = !requirement.all.IsCreated || requirement.all.Length == 0 || HasAllTags(entityManager, asc, requirement.all);
             bool passAny = !requirement.any.IsCreated || requirement.any.Length == 0 || HasAnyTags(entityManager, asc, requirement.any);
             bool passNone = !requirement.none.IsCreated || requirement.none.Length == 0 || !HasAnyTags(entityManager, asc, requirement.none);
@@ -199,15 +203,18 @@ namespace NexusFramework.GAS.ECS
 
         public static void TryPlayCueOnAsc(EntityManager entityManager, Entity targetAsc, Entity cueEntity, Entity sourceGE)
         {
-            if (entityManager.HasComponent<CPlayRequiredTags>(cueEntity))
+            var hasRequiredTags = entityManager.HasComponent<CPlayRequiredTags>(cueEntity);
+            var hasImmunityTags = entityManager.HasComponent<CPlayImmunitedTags>(cueEntity);
+            var context = hasRequiredTags || hasImmunityTags ? BattleTags.GetFor(entityManager) : null;
+            if (hasRequiredTags)
             {
                 var requiredTags = entityManager.GetComponentData<CPlayRequiredTags>(cueEntity);
-                if (!EvaluateAscTagRequirement(entityManager, targetAsc, requiredTags.requirement)) return;
+                if (!EvaluateAscTagRequirement(entityManager, targetAsc, requiredTags.requirement, context)) return;
             }
-            if (entityManager.HasComponent<CPlayImmunitedTags>(cueEntity))
+            if (hasImmunityTags)
             {
                 var immunityTags = entityManager.GetComponentData<CPlayImmunitedTags>(cueEntity);
-                if (!EvaluateAscTagRequirement(entityManager, targetAsc, immunityTags.requirement)) return;
+                if (!EvaluateAscTagRequirement(entityManager, targetAsc, immunityTags.requirement, context)) return;
             }
 
             var cueLogic = entityManager.GetComponentData<MCCue>(cueEntity);

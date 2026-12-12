@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using NexusFramework.DataCarrier;
+using Unity.Collections;
 using NexusFramework.GAS.ECS;
 using NexusFramework.Identity;
 using NUnit.Framework;
@@ -240,17 +242,94 @@ namespace NexusFramework.ECS.Tests
             return query.GetSingleton<GlobalTimer>().Frame;
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CuePlayback_UsesLiveHierarchicalTagsInProduction(bool blocked)
+        {
+            using var host = new Host(tagCodes: new Dictionary<int, string>
+            {
+                [1] = "test.cue.ready",
+                [2] = "test.cue.ready.child",
+                [3] = "test.cue.blocked"
+            });
+            host.Start();
+            var created = Queued(host.Battle.Create(TypeKey, level: 1));
+            host.Advance();
+            var manager = host.Entities;
+            var root = host.Root(Succeeded(created));
+            Assert.That(BattleTags.AddFixed(manager, root, 2), Is.True);
+            if (blocked) Assert.That(BattleTags.AddFixed(manager, root, 3), Is.True);
+
+            using var required = new NativeArray<int>(new[] { 1 }, Allocator.Temp);
+            using var forbidden = new NativeArray<int>(new[] { 3 }, Allocator.Temp);
+            var cue = CreatePlaybackProbe(manager);
+            try
+            {
+                manager.AddComponentData(cue, new CPlayRequiredTags
+                {
+                    requirement = new TagRequirementData { all = required }
+                });
+                manager.AddComponentData(cue, new CPlayImmunitedTags
+                {
+                    requirement = new TagRequirementData { none = forbidden }
+                });
+                CueHelper.TryPlayCueOnAsc(manager, root, cue, Entity.Null);
+                Assert.That(manager.IsComponentEnabled<ECCuePlayable>(cue), Is.EqualTo(!blocked));
+            }
+            finally { manager.DestroyEntity(cue); }
+        }
+
+        [Test]
+        public void CuePlayback_LegacyWorldUsesExactFixedTags()
+        {
+            using var world = new World("legacy-cue-test");
+            var manager = world.EntityManager;
+            var root = manager.CreateEntity();
+            manager.AddBuffer<BFixedTag>(root);
+            using var required = new NativeArray<int>(new[] { 1 }, Allocator.Temp);
+            var cue = CreatePlaybackProbe(manager);
+            manager.AddComponentData(cue, new CPlayRequiredTags
+            {
+                requirement = new TagRequirementData { all = required }
+            });
+
+            manager.GetBuffer<BFixedTag>(root).Add(new BFixedTag { tag = 2 });
+            CueHelper.TryPlayCueOnAsc(manager, root, cue, Entity.Null);
+            Assert.That(manager.IsComponentEnabled<ECCuePlayable>(cue), Is.False);
+            manager.GetBuffer<BFixedTag>(root).Add(new BFixedTag { tag = 1 });
+            CueHelper.TryPlayCueOnAsc(manager, root, cue, Entity.Null);
+            Assert.That(manager.IsComponentEnabled<ECCuePlayable>(cue), Is.True);
+            manager.DestroyEntity(cue);
+        }
+
+        private static Entity CreatePlaybackProbe(EntityManager manager)
+        {
+            var cue = manager.CreateEntity(typeof(ECCuePlayable), typeof(ECCuePlaying));
+            manager.SetComponentEnabled<ECCuePlayable>(cue, false);
+            manager.AddComponentObject(cue, new MCCue(new PlaybackProbe(manager)));
+            return cue;
+        }
+
+        private sealed class PlaybackProbe : GameplayCueBase
+        {
+            internal PlaybackProbe(EntityManager manager) : base(manager) { }
+            public override void InitParameters(XParam xParam) { }
+        }
+
         private sealed class Host : Architecture
         {
             private readonly float _fixedStep;
+            private readonly IReadOnlyDictionary<int, string> _tagCodes;
             internal readonly ECSRuntimeService Runtime = new();
             internal readonly ECSCarrierService Carrier;
             internal readonly BattleRuntime Battle;
             internal EntityManager Entities => GetService<IAbilityWorldService>().EntityManager;
 
-            internal Host(byte instanceId = 0, float fixedStep = FixedStep) : base(instanceId)
+            internal Host(byte instanceId = 0, float fixedStep = FixedStep,
+                IReadOnlyDictionary<int, string> tagCodes = null) : base(instanceId)
             {
                 _fixedStep = fixedStep;
+                _tagCodes = tagCodes;
                 Carrier = new ECSCarrierService(Runtime);
                 Battle = new BattleRuntime(Runtime);
             }
@@ -271,7 +350,7 @@ namespace NexusFramework.ECS.Tests
 
             protected override void OnInit()
             {
-                Battle.Install(_fixedStep, configuration: null);
+                Battle.Install(_fixedStep, configuration: null, tagCodes: _tagCodes);
                 Assert.That(Carrier.RegisterType(TypeKey), Is.Positive);
             }
 
