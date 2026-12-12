@@ -4,15 +4,15 @@
 
 最后编辑版本：未发布
 
-本页归档已讨论但尚未交付、验收或决策的事项，不代表优先级、排期或开工授权。各模块已有的 [Core](IS001-core.md)、[GAS](IS002-gas.md) 和 [Luban](IS003-luban.md) 缺陷沿用原条目，不在此重复立项。下表区分能力缺口、验收余项和待裁决设计；后两类不当作已确认的运行时缺陷。
+本页归档已讨论但尚未交付、验收或决策的事项，不代表优先级、排期或开工授权。首批后续安排与验收结果见 [P003](../plans/P003-is004-next-delivery.md)；GAS、Core、ECS、Config 已知问题清零范围、分批顺序与关闭标准见 [P004](../plans/P004-known-issues-closure.md)。各模块已有的 [Core](IS001-core.md)、[GAS](IS002-gas.md) 和 [Luban](IS003-luban.md) 缺陷沿用原条目，不在此重复立项。下表区分能力缺口、验收余项和待裁决设计；后两类不当作已确认的运行时缺陷。
 
 | 内容 | 类别 | 状态 | 依据 |
 |---|---|---|---|
-| [GAS 官方表格接入](IS002-gas.md#gas-config-onboarding) | 能力缺口 | 未开始 | 新项目没有 GAS 自有空表、Editor 创建入口和官方 NF.Config 接入；已有问题归 IS002/IS003。 |
-| [GAS 现行与历史问题复核](#gas-runtime-followup) | 缺陷复核 | 未开始 | 现行旧 Tag 查询与历史版本问题需分开；按 Tag 驱散已验证，不重复列入。 |
-| [ECS/GAS 验收收尾](#ecs-acceptance) | 验收余项 | 正在进行 | R013 A–C 和 GAS 单／多属性集已有阶段证据，完整 D/E 对账及 F/G 尚未结论。 |
-| [Core 状态对账与延迟关闭](#core-followup) | 验收余项 | 正在进行 | P002 已结项；D017 有首切实现记录，既有 T018 是旧行为探针，不验收新契约。 |
-| [Inventory 物品与容器](#inventory) | 能力缺口 | 未开始 | R007 已有需求，尚无交付实现与验收。 |
+| [GAS 官方表格接入](IS002-gas.md#gas-config-onboarding) | 能力缺口 | 首切已合入 | [T024](../tests/T024-p004-integration.md) 已验证 ASC、属性集与属性明细的模板、生成和官方映射；其余 GAS 表尚未覆盖。 |
+| [GAS 现行与历史问题复核](#gas-runtime-followup) | 缺陷复核 | 部分完成 | 施加、免疫与持续 Tag 条件已修复并通过 [T023 联验](../tests/T023-is004-gas-config-integration.md)；历史问题仍待逐项复核。 |
+| [ECS/GAS 验收收尾](#ecs-acceptance) | 验收余项 | 正在进行 | A–C 已有阶段证据；D 根身份及级联、E 同 tick 即时共享冷却修复已合入并通过 [T024](../tests/T024-p004-integration.md)；E 其余覆盖与 F/G 未结项。 |
+| [Core 状态对账与延迟关闭](#core-followup) | 验收余项 | 部分完成 | Core、ECS 与 Config 已有 EditMode 验收；[R012](../requirements/R012-core-service-composition.md) 已按证据回填，仍有验收缺口；旧协调接口退役未验证。 |
+| [Inventory 物品与容器](#inventory) | 能力缺口 | 探针通过，正式实现未开始 | 独立工作树 EditMode 5/5，见 [P003](../plans/P003-is004-next-delivery.md)；待在集成基线复验。 |
 | [本地化与宽表适配](#localization) | 能力缺口、待裁决 | 未开始 | R009/R010 尚无交付实现；同来源分表替换粒度未定。 |
 | [内容包编排、资源与 SDK](#content-packs) | 待裁决 | 未开始 | B001 记录了讨论结论，R008 尚未成文；未开始指正式需求与实现，不否定已有讨论。 |
 | [Luban 团队工具与正式分发](#tooling-and-release) | 验收余项、待裁决 | 未开始 | R005 的跨机器及全量工具验收缺证据；Config 已按 P001 源码结项，安装即用的包交付另待决定。 |
@@ -32,7 +32,7 @@
 
 ## GAS 现行与历史问题复核
 
-[现行效果施加、免疫与持续条件](IS002-gas.md#snapshot-effect-tag-conditions)仍使用旧 Tag 查询，是已定位但未修复的现行问题。需要按当前快照路径做各条件的正反例，不能以 [T009 的按 Tag 驱散](../tests/T009-gas-effect-dispel-tags.md)代替。计时器、ASC 回收、事件订阅和 Demo 数值等历史问题按 [IS002](IS002-gas.md) 原条目在目标发布版或新工作区复核，复现后再确定是否仍适用；不要把旧路径的问题直接套到现行后端。旧导出等待、示例缺运行逻辑与部分多态参数未解包仍在 [IS003](IS003-luban.md) 跟踪。
+[效果施加、免疫与持续条件](IS002-gas.md#snapshot-effect-tag-conditions)已切换为生产 `BattleTags`，保留旧宿主路径；[独立专项](../tests/gas-effect-tag-conditions-baseline.md)覆盖各条件正反例，[T023](../tests/T023-is004-gas-config-integration.md)记录合入后的 EditMode 联验。此结论与 [T009 的按 Tag 驱散](../tests/T009-gas-effect-dispel-tags.md)独立。计时器、ASC 回收、事件订阅和 Demo 数值等历史问题按 [IS002](IS002-gas.md) 原条目在目标发布版或新工作区复核，复现后再确定是否仍适用；不要把旧路径的问题直接套到现行后端。旧导出等待、示例缺运行逻辑与部分多态参数未解包仍在 [IS003](IS003-luban.md) 跟踪。
 
 <a id="ecs-acceptance"></a>
 
@@ -44,9 +44,9 @@
 
 ## Core 状态对账与延迟关闭
 
-[P002](../plans/P002-core-service-composition-fix.md) 与 [T006](../tests/T006-core-service-composition-fix.md#m4-verification)已有通过结果；[R012](../requirements/R012-core-service-composition.md) 尚有未回填状态，需逐项核对证据，不默认需要再改一次实现。关闭事件、重复注册来源判定和销毁索引分配沿用 [IS001](IS001-core.md)；标识性能边界见 [R011](../requirements/R011-identity-system.md)。
+[P002](../plans/P002-core-service-composition-fix.md) 与 [T006](../tests/T006-core-service-composition-fix.md#m4-verification)已有通过结果；[R012](../requirements/R012-core-service-composition.md) 已区分已验证与部分验证。既有 GAS Demo 火球数值已通过 [T024](../tests/T024-p004-integration.md)，共同读写的其他引用边界和公开 API 迁移完整性仍需核对，不默认需要再改一次实现。关闭事件、重复注册来源判定和销毁索引分配沿用 [IS001](IS001-core.md)；标识性能边界见 [R011](../requirements/R011-identity-system.md)。
 
-[B004](../brainstorms/B004-architecture-deferred-shutdown.md) 的关闭收拢已形成 [D017](../designs/D017-architecture-deferred-shutdown.md)，[I016](../implementations/I016-core-deferred-shutdown.md) 记录 Core 首切实现，但 [T018](../tests/T018-core-deferred-shutdown-probe.md) 仅观测旧行为。后续须对实际首切验收，并核对 ECS 成批通知与 Config 注册保护；覆盖嵌套回调、异常退出、待完成回执和清理时序后，再决定如何收敛公开协调接口。不能把“已记录首切”记成“已验收”。
+[D017](../designs/D017-architecture-deferred-shutdown.md) 的 Core 首切、ECS 成批通知和 Config 整包注册保护已有 EditMode 证据，分别见 [T019](../tests/T019-core-deferred-shutdown.md)、[T021](../tests/T021-ecs-deferred-shutdown.md) 与 [T022](../tests/T022-config-deferred-shutdown.md)；[T023](../tests/T023-is004-gas-config-integration.md) 记录合入后的回归。[T018](../tests/T018-core-deferred-shutdown-probe.md) 仍仅是旧行为对照。公开协调接口的退役与独立宿主兼容尚未验收。
 
 <a id="inventory"></a>
 

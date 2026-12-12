@@ -9,7 +9,7 @@
 | [导出路径与编辑器等待](#导出路径与编辑器等待) | 未开始 | `43649f9`，脚本、资源与编辑器入口静态核对。 |
 | [示例表缺运行时逻辑配套](#示例表缺运行时逻辑配套) | 未开始 | `43649f9`，三个表内名称只定位到 `cfg` 数据类型；未做全链复测。 |
 | [MCP 本机路径和 Skill 交付边界](#mcp-与-skill-交付边界) | 未开始 | `43649f9`，当前配置含绝对路径；项目级 Skill 已移除，需求待裁决。 |
-| [生成桥接未解包部分技能参数](#nested-ability-param) | 未开始 | 按实际生成类型和填充入口核对；当前指南说明手写转换。 |
+| [生成桥接未解包部分技能参数](#nested-ability-param) | 工作区已修复 | [T025](../tests/T025-p004-binding-cue-bridge.md) 使用真实生成类型验证 `Param.IDs`。 |
 
 ## 范围
 
@@ -32,4 +32,4 @@
 
 ## 生成桥接未解包部分技能参数
 
-短名及参数类型正确注册后，`ValidateConfigs()` 仍可能漏掉技能参数没有填充的情况。[生成器 `CreateAbilityLogicParam`](../../Assets/NexusFramework.GAS/Editor/CodeGen/LubanConfigLoaderGenerator.cs) 把整条逻辑 bean 传给 `XParamFiller.Fill`，且不检查返回值；[生成的 `cfg.ALApplyEffect`](../../Assets/Demo/Emberheart/GAS/TableClass/ALApplyEffect.cs) 将运行时需要的 `IDs` 放在 `Param.IDs`，整条 bean 没有对应字段。对同形状的配置可在宿主显式取出 `Param` 进行映射，或改走代码配置。[T008](../tests/T008-developer-guides.md)验证了解包后的字段映射，未完成正式桥接修复。
+[生成的 `cfg.ALApplyEffect`](../../Assets/Demo/Emberheart/GAS/TableClass/ALApplyEffect.cs) 把 `IDs` 放在 `Param.IDs`，旧桥接却直接读取逻辑 bean，得到空数组。工作区的[生成器](../../Assets/NexusFramework.GAS/Editor/CodeGen/LubanConfigLoaderGenerator.cs)已解包 `Param`，无该字段时仍读平铺数据；填充失败时拒绝无效技能并在校验阶段报告。实际生成入口的正例见 [T025](../tests/T025-p004-binding-cue-bridge.md)。这不补齐示例缺少的运行时逻辑。

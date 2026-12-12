@@ -2,7 +2,7 @@
 
 最后编辑版本：未发布
 
-状态：Core 首切已实现并通过 EditMode 验收，见 [I016](../implementations/I016-core-deferred-shutdown.md) 与 [T019](../tests/T019-core-deferred-shutdown.md)。ECS 接入已实现并通过 EditMode 验收，见 [I020](../implementations/I020-ecs-deferred-shutdown.md) 与 [T021](../tests/T021-ecs-deferred-shutdown.md)。Config 接入与旧接口退役仍为拟议。来源：[B004](../brainstorms/B004-architecture-deferred-shutdown.md)。
+状态：Core 首切已实现并通过 EditMode 验收，见 [I016](../implementations/I016-core-deferred-shutdown.md) 与 [T019](../tests/T019-core-deferred-shutdown.md)。ECS 接入已实现并通过 EditMode 验收，见 [I020](../implementations/I020-ecs-deferred-shutdown.md) 与 [T021](../tests/T021-ecs-deferred-shutdown.md)。Config 整包注册已接入受控执行边界，见 [I021](../implementations/I021-config-deferred-shutdown.md)、[T022](../tests/T022-config-deferred-shutdown.md) 与 [T023 联验](../tests/T023-is004-gas-config-integration.md)。旧接口退役仍为拟议。来源：[B004](../brainstorms/B004-architecture-deferred-shutdown.md)。
 
 ## 内容清单
 
