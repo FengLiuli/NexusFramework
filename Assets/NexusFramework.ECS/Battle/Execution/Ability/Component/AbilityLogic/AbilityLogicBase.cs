@@ -89,6 +89,14 @@ namespace NexusFramework.GAS.ECS
             return entity;
         }
 
+        internal STryActivateAbility.CooldownPass CooldownPass { get; set; }
+
+        internal void ApplyCooldownToOwner(Entity effect, Entity owner)
+        {
+            ApplyGameplayEffectTo(effect, owner, owner);
+            CooldownPass?.Resolve(effect, owner);
+        }
+
         internal void ApplyGameplayEffectTo(Entity gameplayEffect, Entity target, Entity source)
         {
             _entityManager.AddComponent<CEffectInUsage>(gameplayEffect);

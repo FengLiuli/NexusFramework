@@ -33,29 +33,13 @@ namespace NexusFramework.GAS.ECS
                          RefRO<CEffectInUsage>
                      >().WithEntityAccess())
             {
-                var asc = inUsage.ValueRO.Target;
-                var hasRequirement = state.EntityManager.HasComponent<COngoingRequiredTags>(ge);
-
-                if (hasRequirement)
-                {
-                    var requirement = state.EntityManager.GetComponentData<COngoingRequiredTags>(ge).requirement;
-
-                    if (BattleTags.EvaluateRequirement(state.EntityManager, asc, requirement, context, tagMap))
-                    {
-                        // 分配到激活阶段 Activate Effect
-                        ecb.AddComponent<WipActivateEffect>(ge);
-                    }
-                    else
-                    {
-                        // 分配到失活阶段 Deactivate Effect
-                        ecb.AddComponent<WipDeactivateEffect>(ge);
-                    }
-                }
-                else
-                {
-                    // 分配到激活阶段 Activate Effect
-                    ecb.AddComponent<WipActivateEffect>(ge);
-                }
+                var resolved = state.EntityManager.HasComponent<CTriggeredCooldown>(ge);
+                var active = resolved
+                    ? state.EntityManager.GetComponentData<CTriggeredCooldown>(ge).Activates
+                    : Allows(state.EntityManager, ge, inUsage.ValueRO.Target, context, tagMap);
+                if (active) ecb.AddComponent<WipActivateEffect>(ge);
+                else ecb.AddComponent<WipDeactivateEffect>(ge);
+                if (resolved) ecb.RemoveComponent<CTriggeredCooldown>(ge);
 
                 // 完成检查，移除标记组件
                 ecb.RemoveComponent<WipCheckActiveEffect>(ge);
@@ -63,6 +47,11 @@ namespace NexusFramework.GAS.ECS
 
             ecb.Playback(state.EntityManager);
         }
+
+        internal static bool Allows(EntityManager manager, Entity effect, Entity target,
+            BattleTags.Context context, in SingletonGameplayTagMap legacyMap) =>
+            !manager.HasComponent<COngoingRequiredTags>(effect) ||
+            BattleTags.EvaluateRequirement(manager, target, manager.GetComponentData<COngoingRequiredTags>(effect).requirement, context, legacyMap);
 
         [BurstCompile]
         public void OnDestroy(ref SystemState state)

@@ -27,43 +27,51 @@ namespace NexusFramework.GAS.ECS
             _globalTimer = SystemAPI.GetSingletonRW<GlobalTimer>().ValueRO;
             var ecb = new EntityCommandBuffer(Allocator.Temp);
 
-            foreach (var (_, _, _, inUsage, stacking, ge) in SystemAPI
-                         .Query<
-                             RefRO<CEffectInstance>,
-                             RefRO<WipApplyEffect>,
-                             RefRO<CDuration>,
-                             RefRO<CEffectInUsage>,
-                             RefRO<CStacking>>()
-                         .WithEntityAccess())
-            {
-                // 处理有堆叠组件的GameplayEffect
-                var stackGe = stacking.ValueRO.StackType switch
-                {
-                    EffectStackType.AggregateBySource =>
-                        GameplayEffectHelper.GetStackingEffectBySource(state.EntityManager, stacking.ValueRO.StackingCode,
-                            inUsage.ValueRO.Target, inUsage.ValueRO.Source),
-                    EffectStackType.AggregateByTarget =>  
-                        GameplayEffectHelper.GetStackingEffectByTarget(state.EntityManager, stacking.ValueRO.StackingCode,  
-                            inUsage.ValueRO.Target),
-                    _ => Entity.Null
-                };
+            var triggered = new System.Collections.Generic.List<(int Order, Entity Effect, Entity StackTarget)>();
+            foreach (var (decision, _, _, effect) in SystemAPI.Query<RefRO<CTriggeredCooldown>, RefRO<CStacking>, RefRO<CEffectInUsage>>()
+                         .WithAll<CEffectInstance, WipApplyEffect, CDuration>().WithEntityAccess())
+                triggered.Add((decision.ValueRO.Order, effect, decision.ValueRO.StackTarget));
 
-                if (stackGe == Entity.Null)
-                    AddToAscBuffList(state.EntityManager, ge, inUsage.ValueRO.Target);
-                else
-                {
-                    ecb.RemoveComponent<CEffectInstance>(ge);
-                    ecb.AddComponent<CEffectDestroy>(ge);
-                }
-                
-                var operatedEffect = stackGe == Entity.Null ? ge : stackGe;  
-                // 读取已有堆叠GE的当前StackCount，而非新传入GE的StackCount  
-                var existingStacking = state.EntityManager.GetComponentData<CStacking>(operatedEffect);  
-                TryChangeStackCount(state.EntityManager, ecb, operatedEffect, existingStacking, existingStacking.StackCount + 1);
+            // 先落实触发时选出的栈，避免普通待处理效果抢占同一栈；其余仍按原查询结算。
+            triggered.Sort((left, right) => left.Order.CompareTo(right.Order));
+            foreach (var (_, effect, stackTarget) in triggered)
+            {
+                var usage = state.EntityManager.GetComponentData<CEffectInUsage>(effect);
+                ApplyStack(state.EntityManager, ecb, effect, usage.Target, stackTarget);
+            }
+
+            foreach (var (usage, stacking, effect) in SystemAPI.Query<RefRO<CEffectInUsage>, RefRO<CStacking>>()
+                         .WithAll<CEffectInstance, WipApplyEffect, CDuration>().WithNone<CTriggeredCooldown>().WithEntityAccess())
+            {
+                var target = usage.ValueRO.Target;
+                var stack = FindStack(state.EntityManager, stacking.ValueRO, target, usage.ValueRO.Source);
+                ApplyStack(state.EntityManager, ecb, effect, target, stack);
             }
 
             ecb.Playback(state.EntityManager);
             ecb.Dispose();
+        }
+
+        internal static Entity FindStack(EntityManager manager, in CStacking stacking, Entity target, Entity source) =>
+            stacking.StackType switch
+            {
+                EffectStackType.AggregateBySource => GameplayEffectHelper.GetStackingEffectBySource(manager, stacking.StackingCode, target, source),
+                EffectStackType.AggregateByTarget => GameplayEffectHelper.GetStackingEffectByTarget(manager, stacking.StackingCode, target),
+                _ => Entity.Null
+            };
+
+        private void ApplyStack(EntityManager manager, EntityCommandBuffer commands, Entity effect, Entity target, Entity stack)
+        {
+            if (stack == Entity.Null) AddToAscBuffList(manager, effect, target);
+            else
+            {
+                commands.RemoveComponent<CEffectInstance>(effect);
+                commands.AddComponent<CEffectDestroy>(effect);
+            }
+
+            var operated = stack == Entity.Null ? effect : stack;
+            var existing = manager.GetComponentData<CStacking>(operated);
+            TryChangeStackCount(manager, commands, operated, existing, existing.StackCount + 1);
         }
 
         [BurstCompile]

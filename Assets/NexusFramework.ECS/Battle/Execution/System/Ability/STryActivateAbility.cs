@@ -26,10 +26,12 @@ namespace NexusFramework.GAS.ECS
                 pending.Add(ability);
 
             // 退出查询后逐项执行，让下一个判定能看到已经生效的副作用。
+            var tags = BattleTags.GetFor(manager);
+            var cooldowns = tags != null ? new CooldownPass(manager, tags) : null;
             foreach (var ability in pending)
             {
                 if (!manager.Exists(ability) || !manager.RemoveComponent<CAbilityInTryActivate>(ability)) continue;
-                if (CanActivateAbility(manager, tagMap, ability) != AbilityActivationResult.Success) continue;
+                if (CanActivateAbility(manager, tagMap, ability, tags, cooldowns) != AbilityActivationResult.Success) continue;
 
                 var info = manager.GetComponentData<CAbilityBaseInfo>(ability);
                 if (manager.HasComponent<CAbilityActivationOwnedTags>(ability))
@@ -44,8 +46,12 @@ namespace NexusFramework.GAS.ECS
                 CancelAbilitiesWithTags(manager, tagMap, commands, ability);
                 commands.Playback(manager);
                 GASInternalBridge.GetFor(manager)?.Enqueue(new AbilityActivatedEvent { Owner = info.Owner, AbilityCode = info.Code });
-                if (manager.HasComponent<MCAbilityLogic>(ability))
-                    manager.GetComponentObject<MCAbilityLogic>(ability).logic?.ActivateAbility(timer);
+                if (!manager.HasComponent<MCAbilityLogic>(ability)) continue;
+                var logic = manager.GetComponentObject<MCAbilityLogic>(ability).logic;
+                if (logic == null) continue;
+                logic.CooldownPass = cooldowns;
+                try { logic.ActivateAbility(timer); }
+                finally { logic.CooldownPass = null; }
             }
         }
 
@@ -54,7 +60,8 @@ namespace NexusFramework.GAS.ECS
         {
         }
 
-        private static AbilityActivationResult CanActivateAbility(EntityManager entityManager, SingletonGameplayTagMap tagMap, Entity ability)
+        private static AbilityActivationResult CanActivateAbility(EntityManager entityManager, SingletonGameplayTagMap tagMap,
+            Entity ability, BattleTags.Context tags, CooldownPass cooldowns)
         {
             if (entityManager.HasComponent<CAbilityActive>(ability))
                 return AbilityActivationResult.FailHasActivated;
@@ -65,7 +72,7 @@ namespace NexusFramework.GAS.ECS
             if (!CheckCost(entityManager, ability))
                 return AbilityActivationResult.FailCost;
 
-            if (!CheckCooldownReady(entityManager, tagMap, ability))
+            if (!CheckCooldownReady(entityManager, tagMap, ability, tags, cooldowns))
                 return AbilityActivationResult.FailCooldown;
 
             return AbilityActivationResult.Success;
@@ -151,7 +158,8 @@ namespace NexusFramework.GAS.ECS
             return true;
         }
 
-        private static bool CheckCooldownReady(EntityManager entityManager, SingletonGameplayTagMap tagMap, Entity ability)
+        private static bool CheckCooldownReady(EntityManager entityManager, SingletonGameplayTagMap tagMap,
+            Entity ability, BattleTags.Context tags, CooldownPass cooldowns)
         {
             if (!entityManager.HasComponent<CAbilityCooldown>(ability)) return true;
 
@@ -159,12 +167,74 @@ namespace NexusFramework.GAS.ECS
             if (!cooldown.CooldownTags.IsCreated || cooldown.CooldownTags.Length == 0) return true;
 
             var owner = entityManager.GetComponentData<CAbilityBaseInfo>(ability).Owner;
-            var tags = BattleTags.GetFor(entityManager);
             if (tags == null) return !tagMap.AscHasAnyTags(entityManager, owner, cooldown.CooldownTags);
 
             foreach (var code in cooldown.CooldownTags)
-                if (tags.Has(entityManager, owner, code)) return false;
+                if (tags.Has(entityManager, owner, code) || cooldowns.Has(owner, code)) return false;
             return true;
+        }
+
+        // 只供本轮冷却资格判定读取；实际标签来源、Cue 与快照仍由 GE 管线维护。
+        internal sealed class CooldownPass
+        {
+            private readonly EntityManager _manager;
+            private readonly BattleTags.Context _tags;
+            private readonly System.Collections.Generic.List<(Entity Owner, Entity Effect)> _admitted = new();
+
+            internal CooldownPass(EntityManager manager, BattleTags.Context tags) => (_manager, _tags) = (manager, tags);
+
+            internal void Resolve(Entity effect, Entity owner)
+            {
+                if (!SCheckApplicationRequiredTags.Allows(_manager, effect, owner, _tags, default) ||
+                    SCheckImmunityTags.Rejects(_manager, effect, owner, _tags, default))
+                {
+                    _manager.RemoveComponent<WipInstantiateEffect>(effect);
+                    _manager.AddComponent<CEffectDestroy>(effect);
+                    return;
+                }
+
+                var timed = _manager.HasComponent<CDuration>(effect);
+                var activates = timed && SCheckEffectActive.Allows(_manager, effect, owner, _tags, default);
+                var stackTarget = timed && _manager.HasComponent<CStacking>(effect) ? FindStack(effect, owner) : Entity.Null;
+                _manager.AddComponentData(effect, new CTriggeredCooldown
+                {
+                    Activates = activates,
+                    StackTarget = stackTarget,
+                    Order = _admitted.Count
+                });
+                _admitted.Add((owner, effect));
+            }
+
+            private Entity FindStack(Entity effect, Entity owner)
+            {
+                var stack = _manager.GetComponentData<CStacking>(effect);
+                var existing = SCheckEffectStacking.FindStack(_manager, stack, owner, owner);
+                if (existing != Entity.Null || stack.StackType is not (EffectStackType.AggregateBySource or EffectStackType.AggregateByTarget))
+                    return existing;
+                foreach (var (target, candidate) in _admitted)
+                {
+                    if (target != owner || !_manager.Exists(candidate) || _manager.HasComponent<CEffectDestroy>(candidate) ||
+                        !_manager.HasComponent<CStacking>(candidate) || !_manager.HasComponent<CDuration>(candidate) ||
+                        _manager.GetComponentData<CTriggeredCooldown>(candidate).StackTarget != Entity.Null) continue;
+                    var previous = _manager.GetComponentData<CStacking>(candidate);
+                    if (previous.StackType == stack.StackType && previous.StackingCode == stack.StackingCode) return candidate;
+                }
+                return Entity.Null;
+            }
+
+            internal bool Has(Entity owner, int code)
+            {
+                foreach (var (target, effect) in _admitted)
+                {
+                    if (target != owner || !_manager.Exists(effect) || _manager.HasComponent<CEffectDestroy>(effect) ||
+                        !_manager.HasComponent<CEffectGrantedTags>(effect)) continue;
+                    var decision = _manager.GetComponentData<CTriggeredCooldown>(effect);
+                    if (!decision.Activates || decision.StackTarget != Entity.Null) continue;
+                    foreach (var tag in _manager.GetComponentData<CEffectGrantedTags>(effect).tags)
+                        if (_tags.Matches(tag, code)) return true;
+                }
+                return false;
+            }
         }
 
         private static void CancelAbilitiesWithTags(EntityManager entityManager, SingletonGameplayTagMap tagMap, EntityCommandBuffer ecb, Entity ability)
@@ -189,6 +259,14 @@ namespace NexusFramework.GAS.ECS
                 }
             }
         }
+    }
+
+    // GE 激活检查消费此判定，避免本 tick 稍后的标签变化追溯到触发时。
+    internal struct CTriggeredCooldown : IComponentData
+    {
+        internal bool Activates;
+        internal Entity StackTarget;
+        internal int Order;
     }
 
     public enum AbilityActivationResult

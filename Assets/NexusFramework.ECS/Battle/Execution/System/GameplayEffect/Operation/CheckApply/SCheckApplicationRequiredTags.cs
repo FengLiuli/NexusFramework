@@ -33,16 +33,19 @@ namespace NexusFramework.GAS.ECS
                          RefRO<CEffectInUsage>
                      >().WithAll<CApplicationRequiredTags>().WithEntityAccess())
             {
-                var asc = inUsage.ValueRO.Target;
-                var requirement = state.EntityManager.GetComponentData<CApplicationRequiredTags>(ge).requirement;
-
-                if (BattleTags.EvaluateRequirement(state.EntityManager, asc, requirement, context, tagMap)) continue;
+                if (state.EntityManager.HasComponent<CTriggeredCooldown>(ge) ||
+                    Allows(state.EntityManager, ge, inUsage.ValueRO.Target, context, tagMap)) continue;
                 ecb.RemoveComponent<CEffectInstance>(ge);
                 ecb.AddComponent<CEffectDestroy>(ge);
             }
 
             ecb.Playback(state.EntityManager);
         }
+
+        internal static bool Allows(EntityManager manager, Entity effect, Entity target,
+            BattleTags.Context context, in SingletonGameplayTagMap legacyMap) =>
+            !manager.HasComponent<CApplicationRequiredTags>(effect) ||
+            BattleTags.EvaluateRequirement(manager, target, manager.GetComponentData<CApplicationRequiredTags>(effect).requirement, context, legacyMap);
 
         [BurstCompile]
         public void OnDestroy(ref SystemState state)
