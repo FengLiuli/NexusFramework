@@ -4,17 +4,17 @@
 
 最后编辑版本：未发布
 
-| 内容 | 状态 | 验收 |
+| 内容 | 状态 | 验收与证据 |
 |---|---|---|
-| [普通服务注册与生命周期](#服务装配与启动) | 正在进行 | [AC-R012-01](#ac-r012-01-独立启动与缺失诊断) |
-| [可扩展的启动必需项](#可扩展的启动必需项) | 正在进行 | [AC-R012-04](#ac-r012-04-架构级必需项扩展) |
-| [组件级依赖](#组件级依赖) | 正在进行 | [AC-R012-05](#ac-r012-05-组件依赖校验) |
-| [托管 Carrier 行为](#托管-carrier-行为) | 正在进行 | [AC-R012-06](#ac-r012-06-托管-carrier-回归) |
-| [托管 Tag 行为](#托管-tag-行为) | 正在进行 | [AC-R012-07](#ac-r012-07-托管-tag-回归) |
-| [共同读写契约](#共同读写契约) | 正在进行 | [AC-R012-08](#ac-r012-08-读写可见性) |
-| [标识能力](#标识能力) | 正在进行 | [AC-R012-03](#ac-r012-03-映射发号与隔离) |
-| [GAS 装配适配](#gas-装配适配) | 正在进行 | [AC-R012-09](#ac-r012-09-gas-装配回归) |
-| [公开 API 迁移](#公开-api-迁移) | 正在进行 | [AC-R012-10](#ac-r012-10-公开-api-变更核对) |
+| [普通服务注册与生命周期](#服务装配与启动) | 已验证 | [AC-R012-01](#ac-r012-01-独立启动与缺失诊断)：[T006 M1/M4](../tests/T006-core-service-composition-fix.md#m1-verification) 装配回归及独立 Core 宿主；[T023](../tests/T023-is004-gas-config-integration.md) 的装配回归通过。 |
+| [可扩展的启动必需项](#可扩展的启动必需项) | 已验证 | [AC-R012-04](#ac-r012-04-架构级必需项扩展)：T023 包含 `AdditionalRequirements_ArePerInstance_AndMatchExactKeys` 及三项 Core 契约缺省用例。 |
+| [组件级依赖](#组件级依赖) | 已验证 | [AC-R012-05](#ac-r012-05-组件依赖校验)：T023 包含 `ComponentDependencies_AreValidatedBeforeInitialization_ByExactKey`。 |
+| [托管 Carrier 行为](#托管-carrier-行为) | 已验证 | [AC-R012-06](#ac-r012-06-托管-carrier-回归)：[T006 M3](../tests/T006-core-service-composition-fix.md#m3-verification) 分域、索引与存读；[T020](../tests/T020-core-is001.md) 补充销毁清理和通知。 |
+| [托管 Tag 行为](#托管-tag-行为) | 已验证 | [AC-R012-07](#ac-r012-07-托管-tag-回归)：T006 M1/M3 的托管 Tag 挂载、祖先链、反查与清理回归。 |
+| [共同读写契约](#共同读写契约) | 部分验证 | [AC-R012-08](#ac-r012-08-读写可见性)：T023 的可控帧用例证明跨帧可见、乱序批次和失败引用隔离；MMC 和重复 Trait 有专项证据。[引用隔离专项](../tests/core-r012-reference-isolation.md)补证默认托管 Core 的描述输入、集合读副本与可控帧修改项。资产引用、自定义序列化不从该测试外推；生产 ECS 后端证据单列在 R013。 |
+| [标识能力](#标识能力) | 已验证 | [AC-R012-03](#ac-r012-03-映射发号与隔离)：[T006 M2/M3](../tests/T006-core-service-composition-fix.md#m2-verification) 的映射、权限撤销、分域和回收隔离。 |
+| [GAS 装配适配](#gas-装配适配) | 部分验证 | [AC-R012-09](#ac-r012-09-gas-装配回归)：[T006 M4](../tests/T006-core-service-composition-fix.md#m4-verification) 的原路径创建、施法及退出链路通过；当轮 Demo 数值异常仍按 IS002 跟踪，不由 R013 的生产后端证据覆盖。 |
+| [公开 API 迁移](#公开-api-迁移) | 部分验证 | [AC-R012-10](#ac-r012-10-公开-api-变更核对)：[D015](../designs/D015-core-service-composition.md#公开-api-迁移)已有替代用法，已对照 `core-v2.1.0` 补充 ID 类型标记与批次状态迁移；仍未完成全部 2.x 公开入口的兼容性核对，不视作旧档兼容验证。 |
 
 ## 范围
 

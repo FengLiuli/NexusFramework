@@ -31,6 +31,12 @@ namespace NexusFramework.Core.Tests
         }
     }
 
+    [Serializable]
+    public class MutableCollectionTestTrait : DataTrait
+    {
+        public List<int> values = new();
+    }
+
     /// <summary>
     ///     第二个 Trait，用于验证多 Trait 恢复。
     /// </summary>
@@ -127,6 +133,27 @@ namespace NexusFramework.Core.Tests
             Assert.IsNotNull(trait, "Trait 应当被恢复");
             Assert.AreEqual(42, trait.value);
             Assert.AreEqual("abc", trait.label);
+        }
+
+        [Test]
+        public void GetTrait_MutableCollectionIsIsolatedFromStorageAndOtherReads()
+        {
+            var id = manager.CreateCarrier("Test");
+            var input = new MutableCollectionTestTrait { values = new List<int> { 1, 2 } };
+            Assert.That(manager.AddFixtureTrait(id, input), Is.True);
+            input.values[0] = 9;
+
+            var firstRead = manager.GetTrait<MutableCollectionTestTrait>(id);
+            var secondRead = manager.GetTrait<MutableCollectionTestTrait>(id);
+            var enumerated = (MutableCollectionTestTrait)manager.GetAllTraits(id).Single();
+            Assert.That(firstRead.values, Is.EqualTo(new[] { 1, 2 }));
+            firstRead.values[0] = 8;
+            firstRead.values.Add(3);
+
+            Assert.That(secondRead.values, Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(enumerated.values, Is.EqualTo(new[] { 1, 2 }));
+            enumerated.values.Clear();
+            Assert.That(manager.GetTrait<MutableCollectionTestTrait>(id).values, Is.EqualTo(new[] { 1, 2 }));
         }
 
         [Test]

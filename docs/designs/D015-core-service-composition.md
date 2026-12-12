@@ -103,7 +103,8 @@
 | `UseTagIdDomain`、自定义 `IIdDomainConsumer`、直接调用 `BaseTagService.BindIdDomain` | 域由消费者以 `IdDomains` 声明，架构自动绑定；Base Tag 的绑定入口改为显式实现，不应由业务代码自行调用。 |
 | 手工注册默认 ID、Carrier 或 Tag 服务 | 在 `RegisterComponents()` 同时注册对应 `IIDModel`／`ICarrierModel`／`ITagModel` 的默认实现；默认 Carrier 还依赖 `IMMCUtility`。`RegisterCoreDefaults()` 自动安装这些依赖。 |
 | 静态 `CarrierMmc.TryEvaluate` | 用 `GetUtility<IMMCUtility>()` 求值，独立计算可直接使用 `MMCUtility`；写入仍用 Carrier 的 `ModifyValue`。 |
-| 从 `carrier.instance` 查活或读取类型标记 | 用 `ICarrierService.IsCarrierValid` 与 `GetCarrierTypeId`。旧域不发号，已回收句柄不跨类型复用；现有 `int` 调用签名不变。 |
+| 从 `carrier.instance` 查活或读取类型标记 | 用 `ICarrierService.IsCarrierValid` 与 `GetCarrierTypeId`。旧域不发号，已回收句柄不跨类型复用；现有 `int` 调用签名不变。`IIDService.TryGetTypeId` 和 `Allocate(..., typeId, ...)` 仍供支持类型标记的应用域使用，不是载体类型路由。 |
+| 依赖 `CarrierOperationResult.CarrierId > 0` 判断成功 | 改读 `Success` 或 `Status`；集成基线由状态决定成功，`CarrierId` 不是成功标志。有延迟发布的后端应等待其批次回执完成后再消费结果或读取已发布状态；旧的 `Queued(int)` 仍可用于没有回执的实现。 |
 
 文件搬迁不改 C# 命名空间或程序集；不引入存档格式变更，也不据此承诺旧档迁移。
 
