@@ -236,7 +236,10 @@ namespace NexusFramework.GAS.Demo
                 new TagNode { Code = 200, Name = "Ability",      Children = new int[0] },
                 new TagNode { Code = 300, Name = "Event",        Children = new int[0] },
                 new TagNode { Code = 400, Name = "State",        Children = new[] { 100 } },
-                new TagNode { Code = 600, Name = "Cooldown",     Children = new int[0] },
+                new TagNode { Code = 600, Name = "Cooldown", Children = Array.Empty<int>() },
+                new TagNode { Code = 601, Name = "CooldownHeal", Children = Array.Empty<int>() },
+                new TagNode { Code = 602, Name = "CooldownPoisonStrike", Children = Array.Empty<int>() },
+                new TagNode { Code = 603, Name = "CooldownPowerBuff", Children = Array.Empty<int>() },
             };
             model.RegisterTagHierarchy(new TagHierarchyData { Tags = tagNodes });
         }

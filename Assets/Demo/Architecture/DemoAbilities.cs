@@ -15,9 +15,11 @@ namespace NexusFramework.GAS.Demo
         {
             new TaskDoCost(this).Begin(0);
             ApplyEffectToOwner(new GameplayEffectComponentConfig[] { new DemoFireDamageConfig() });
+            new TaskDoCooldown(this).Begin(0);
+            TryEndSelf();
         }
 
-        public override void EndAbility(GlobalTimer timer) { TryEndSelf(); }
+        public override void EndAbility(GlobalTimer timer) { }
         public override void CancelAbility(GlobalTimer timer) { EndAbility(timer); }
         public override void AbilityTick(GlobalTimer timer) { }
     }
@@ -32,9 +34,11 @@ namespace NexusFramework.GAS.Demo
         public override void ActivateAbility(GlobalTimer timer)
         {
             ApplyEffectToOwner(new GameplayEffectComponentConfig[] { new DemoInstantHealConfig() });
+            new TaskDoCooldown(this).Begin(0);
+            TryEndSelf();
         }
 
-        public override void EndAbility(GlobalTimer timer) { TryEndSelf(); }
+        public override void EndAbility(GlobalTimer timer) { }
         public override void CancelAbility(GlobalTimer timer) { EndAbility(timer); }
         public override void AbilityTick(GlobalTimer timer) { }
     }
@@ -54,9 +58,11 @@ namespace NexusFramework.GAS.Demo
                 new ConfPeriod { Period = 5, ResetTimeCountWhenDeactivated = false, GameplayEffectSettings = new[] { new GameplayEffectComponentConfig[] { new DemoPoisonTickConfig() } } },
                 new ConfEffectBasicInfo { Name = "DOTPoison" }
             });
+            new TaskDoCooldown(this).Begin(0);
+            TryEndSelf();
         }
 
-        public override void EndAbility(GlobalTimer timer) { TryEndSelf(); }
+        public override void EndAbility(GlobalTimer timer) { }
         public override void CancelAbility(GlobalTimer timer) { EndAbility(timer); }
         public override void AbilityTick(GlobalTimer timer) { }
     }
@@ -96,9 +102,11 @@ namespace NexusFramework.GAS.Demo
                     overflowEffects = new GameplayEffectComponentConfig[0][]
                 }
             });
+            new TaskDoCooldown(this).Begin(0);
+            TryEndSelf();
         }
 
-        public override void EndAbility(GlobalTimer timer) { TryEndSelf(); }
+        public override void EndAbility(GlobalTimer timer) { }
         public override void CancelAbility(GlobalTimer timer) { EndAbility(timer); }
         public override void AbilityTick(GlobalTimer timer) { }
     }

@@ -67,6 +67,60 @@ namespace NexusFramework.GAS.Tests.Runtime
             yield return new ExitPlayMode();
         }
 
+        [TestCase(1001, 30, "Cooldown")]
+        [TestCase(1002, 20, "CooldownHeal")]
+        [TestCase(1003, 40, "CooldownPoisonStrike")]
+        [TestCase(1004, 60, "CooldownPowerBuff")]
+        public void DemoAbilityCanReactivateAfterCooldown(int code, int duration, string tag)
+        {
+            using var host = new DemoGameArchitecture();
+            host.Initialize();
+            const string type = "test:demo/actor";
+            Assert.That(host.GetService<ICarrierService>().RegisterType(type), Is.Positive);
+            Assert.That(host.TryBeginFrame(), Is.True);
+            var actor = Publish(host.RequestCreateGASCarrier(type), 0f).Results[0].CarrierId;
+            Publish(host.RequestAttributeSet(actor, 1, new[]
+            {
+                new BattleAttributeDefinition(1, 500f, 0f, 9999f),
+                new BattleAttributeDefinition(2, 200f, 0f, 9999f),
+                new BattleAttributeDefinition(3, 30f, 0f, 9999f)
+            }), 0f);
+            Publish(host.RequestGrantAbility(actor, code), 0f);
+            var activations = new List<GASAbilityActivatedEvent>();
+            host.RegisterEvent<GASAbilityActivatedEvent>(activations.Add);
+            var tags = host.GetService<ITagService>();
+            Publish(host.RequestActivateAbility(actor, code), Time.fixedDeltaTime);
+            Assert.That(activations, Has.Count.EqualTo(1));
+            var started = tags.HasExactTag(actor, tag);
+            Publish(host.RequestActivateAbility(actor, code), Time.fixedDeltaTime);
+            Assert.That(activations, Has.Count.EqualTo(1));
+            for (var i = 0; i < duration + 2; i++) Advance(Time.fixedDeltaTime);
+            Assert.That(tags.HasExactTag(actor, tag), Is.False);
+            Publish(host.RequestActivateAbility(actor, code), Time.fixedDeltaTime);
+            Assert.That(activations, Has.Count.EqualTo(2));
+            Assert.That(started, Is.True);
+            Assert.That(tags.HasExactTag(actor, tag), Is.True);
+            if (code == 1001)
+            {
+                Assert.That(host.TryGetAttribute(actor, 1, 2, out var mp), Is.True);
+                Assert.That(mp, Is.EqualTo(140f));
+            }
+
+            CarrierBatchReceipt Publish(CarrierBatchResult request, float elapsed)
+            {
+                Assert.That(request.State, Is.EqualTo(CarrierBatchState.Queued));
+                Advance(elapsed);
+                Assert.That(request.Receipt.Results.All(item => item.Success), Is.True);
+                return request.Receipt;
+            }
+
+            void Advance(float elapsed)
+            {
+                host.EndFrame(elapsed);
+                Assert.That(host.TryBeginFrame(), Is.True);
+            }
+        }
+
         [Test]
         public void FireballDoesNotActivateWhenManaIsBelowConfiguredCost()
         {
