@@ -1,0 +1,11 @@
+{
+    "name": "NexusFramework.GAS.Config",
+    "references": ["NexusFramework", "NexusFramework.Config", "NexusFramework.GAS", "NexusFramework.ECS"],
+    "autoReferenced": false,
+    "defineConstraints": ["NF_CONFIG_AVAILABLE"],
+    "versionDefines": [{
+        "name": "com.nexusframework.config",
+        "expression": "",
+        "define": "NF_CONFIG_AVAILABLE"
+    }]
+}

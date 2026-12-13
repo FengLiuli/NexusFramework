@@ -2,7 +2,7 @@
 
 ## 内容清单
 
-最后编辑版本：2.1.2
+最后编辑版本：2.2.0
 
 适用读者：把 NF 作为依赖引入自己 Unity 项目的开发者。先确定安装组合，再使用**同一版本**的指南和源码示例。工作区包清单中的版本号可能与发布标签相同，但公共 API 不一定相同。
 
@@ -17,8 +17,8 @@
 | 你的需求 | 最少安装 | 指南与运行模式 |
 |---|---|---|
 | 架构、消息、存档和通用实体，不依赖 Unity Entities | Core | [G002](G002-core-quickstart.md)；默认 Base 后端同步写入，写完即可读。 |
-| 通用实体需要统一生产批次、逐项回执和帧快照，不需要战斗 | 同一开发工作区的 Core + ECS | [G005](G005-ecs-snapshot.md)；宿主显式开帧、提交、封口，下一帧发布。 |
-| 用当前开发版实现战斗、技能、效果、时间轴或 Cue | 同一开发工作区的 Core + ECS + GAS | [G003](G003-gas-quickstart.md)；`GASArchitecture` 已装配 ECS，不要再装配第二份后端或单独推进一次 ECS。 |
+| 通用实体需要统一生产批次、逐项回执和帧快照，不需要战斗 | 配套版本的 Core + ECS | [G005](G005-ecs-snapshot.md)；宿主显式开帧、提交、封口，下一帧发布。 |
+| 用当前开发版实现战斗、技能、效果、时间轴或 Cue | 配套版本的 Core + ECS + GAS | [G003](G003-gas-quickstart.md)；`GASArchitecture` 已装配 ECS，不要再装配第二份后端或单独推进一次 ECS。 |
 | 继续使用旧版 Core | `core-v2.1.1` | [G006 发布版 Core](G006-released-packages.md#released-core)；不装 ECS/GAS。 |
 | 继续使用旧版 GAS | `core-v2.1.0` + `gas-v2.1.0` | [G006 发布版 GAS](G006-released-packages.md#released-gas)；由 Unity PlayerLoop 推进，不使用宿主自驱的快照流程。 |
 | 要从表格生成 GAS 配置 | 所选 GAS 组合 + 宿主的 Luban Runtime 与脱离 Unity 的生成工具 | [G004](G004-luban-workflow.md)；只用 C# 注册配置时无需为此安装 Luban。 |
@@ -27,21 +27,28 @@
 
 ## Install
 
-### 2.1.2 固定 Git 发布标签
+### 2.2.0 从 GitHub URL 安装
 
-2.1 系列补丁允许不兼容的底层重构，不能仅按补丁号判断兼容性。将对应条目合并到宿主 `Packages/manifest.json` 的 `dependencies`。Core 单装只保留第一项；Core + ECS 保留前两项；GAS 要求三项齐全。
+确保 Unity 能调用 Git。单装 Core 时，在 **Window → Package Manager → + → Add package from git URL** 粘贴下面的第一个 URL（不含引号）。逐个安装时先装依赖：Core → ECS → GAS，Core 和 Luban → Config，Core → Content。
+
+多包推荐一次编辑目标项目的 `Packages/manifest.json`。只合并需要的 `dependencies` 条目，保留其他依赖；已使用 `file:` 的同名包直接替换其值，不重复导入 Assets 源码。包内的版本号不能告诉 UPM 其他 Git 仓库或子目录的位置。
 
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.2",
-    "com.nexusframework.ecs": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.ECS#ecs-v0.1.0-pre.1",
-    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.1.2"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.2.0",
+    "com.nexusframework.ecs": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.ECS#ecs-v0.2.0-pre.1",
+    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.2.0",
+    "com.nexusframework.config": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.Config#config-v0.1.0-pre.1",
+    "com.nexusframework.content": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.Content#content-v0.1.0-pre.1",
+    "com.code-philosophy.luban": "https://github.com/focus-creative-games/luban_unity.git#061314200e2f03307c4d90b448e1de7b85431905"
   }
 }
 ```
 
-现行示例见 [Core](G002-core-quickstart.md)、[ECS](G005-ecs-snapshot.md)和 [GAS](G003-gas-quickstart.md)。从旧版升级请先看[迁移表](G006-released-packages.md#move-to-snapshots)。
+GAS.Config 与宽表适配随对应功能包提供，安装 Config 后自动启用；Addressables 按需另装。Inventory 尚未合入，本次不要通过 Git 安装 Inventory 或 All。切换版本时一起更新依赖 URL，待 Unity 完成解析后核对 `Packages/packages-lock.json` 的 Git 来源和提交，提交宿主的清单与锁文件。
+
+现行示例见 [Core](G002-core-quickstart.md)、[ECS](G005-ecs-snapshot.md)、[GAS](G003-gas-quickstart.md) 和 [Config](G008-config-data-packs.md)。旧项目见[迁移表](G006-released-packages.md#move-to-snapshots)。
 
 ### 旧版标签（仅维护既有项目）
 
@@ -88,8 +95,8 @@
 }
 ```
 
-- ECS `0.1.0-pre.1` 依赖 Core `2.1.2` 的快照批次、生命周期协调接口及 Entities 相关依赖。不能用已发布的 Core `2.1.0` 或 `2.1.1` 替代，即使 UPM 初步解析通过。
-- 当前 GAS 清单依赖 Core 2.1.2 和 ECS 0.1.0-pre.1；旧版 GAS 2.1.0 的依赖形状不同。三项一起从同一可重现的工作区来源安装，不把 `file:` 绝对路径当作团队分发方案。
+- ECS `0.2.0-pre.1` 依赖 Core `2.2.0` 的快照批次、生命周期协调接口及 Entities 相关依赖。不能用已发布的 Core `2.1.0` 或 `2.1.1` 替代，即使 UPM 初步解析通过。
+- 当前 GAS 清单依赖 Core 2.2.0 和 ECS 0.2.0-pre.1；旧版 GAS 2.1.0 的依赖形状不同。三项一起从同一可重现的工作区来源安装，不把 `file:` 绝对路径当作团队分发方案。
 - 如果直接打开 NF 仓库本身，三个模块在 `Assets/` 内，**不要再用 UPM 安装相同程序集**。仓库自带的 [EmberheartDemo 场景](../../Assets/Demo/Scenes/EmberheartDemo.unity)、测试、发布校验菜单和 `Tools/` 不随 Git 子包分发。验证游戏代码可从当前阶段明确标记的 EditMode 证据入手，不将 Demo 的画面或数值视为已验证。
 
 ## 第一次编译与冒烟检查

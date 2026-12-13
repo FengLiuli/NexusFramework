@@ -31,4 +31,4 @@
 
 ## Addressables 补充复核
 
-独立审查沿 [AddressablesDataPackSource](../../../Assets/NexusFramework.Config.Addressables/AddressablesDataPackSource.cs) 的寻址、预取、完成回调与同步 `Load` 追踪线程与句柄责任。发现两处边界并修正：缺 `TextAsset` provider 时在创建 Bundle 依赖前拒绝；寻址/定位过程中重入释放时不再发起请求。成功、真实加载失败及加载中释放三条路径都用独立操作引用验证句柄释放。`Load` 仅访问暂存结果，不触发同步等待。[T017](../../tests/T017-config-addressables-source.md) 记录审查后的 5 项本地 Catalog 实测。
+独立审查沿 [AddressablesDataPackSource](../../../Assets/NexusFramework.Config/Integrations/Addressables/AddressablesDataPackSource.cs) 的寻址、预取、完成回调与同步 `Load` 追踪线程与句柄责任。发现两处边界并修正：缺 `TextAsset` provider 时在创建 Bundle 依赖前拒绝；寻址/定位过程中重入释放时不再发起请求。成功、真实加载失败及加载中释放三条路径都用独立操作引用验证句柄释放。`Load` 仅访问暂存结果，不触发同步等待。[T017](../../tests/T017-config-addressables-source.md) 记录审查后的 5 项本地 Catalog 实测。

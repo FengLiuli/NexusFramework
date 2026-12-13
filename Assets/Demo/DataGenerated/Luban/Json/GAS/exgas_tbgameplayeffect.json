@@ -27,5 +27,51 @@
     "CueOnActivate": [],
     "CueOnDeactivate": [],
     "GrantedAbility": []
+  },
+  {
+    "ID": 1002,
+    "Name": "测试-瞬时伤害",
+    "Desc": "验证 ALApplyEffect 施加瞬时效果（属性集2 属性2 减10）",
+    "AssetTags": [],
+    "GrantedTags": [],
+    "Modifiers": [
+      {
+        "AttrSet": 2,
+        "Attribute": 2,
+        "Magnitude": -10,
+        "Operation": 0,
+        "Mmc": 0
+      }
+    ],
+    "CueOnApply": [],
+    "CueOnTick": [],
+    "CueOnAdd": [],
+    "CueOnRemove": [],
+    "CueOnActivate": [],
+    "CueOnDeactivate": [],
+    "GrantedAbility": []
+  },
+  {
+    "ID": 9001,
+    "Name": "耐力消耗",
+    "Desc": "每次减少1点耐力",
+    "AssetTags": [],
+    "GrantedTags": [],
+    "Modifiers": [
+      {
+        "AttrSet": 2,
+        "Attribute": 18,
+        "Magnitude": -1,
+        "Operation": 0,
+        "Mmc": 0
+      }
+    ],
+    "CueOnApply": [],
+    "CueOnTick": [],
+    "CueOnAdd": [],
+    "CueOnRemove": [],
+    "CueOnActivate": [],
+    "CueOnDeactivate": [],
+    "GrantedAbility": []
   }
 ]

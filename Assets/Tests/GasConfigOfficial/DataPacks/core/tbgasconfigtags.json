@@ -1,0 +1,7 @@
+[
+  {
+    "ID": "core:gas.tag.ready",
+    "is_void": false,
+    "name": "gas.state.ready"
+  }
+]

@@ -152,6 +152,13 @@ namespace NexusFramework.ECS
             });
         }
 
+        internal CarrierBatchResult SubmitReferences(ECSCarrierService.ReferenceBinding[] bindings)
+        {
+            CheckOwnerThread();
+            if (!CanSubmit()) return CarrierBatchResult.Rejected;
+            return QueueSubmission(new[] { new Operation(bindings) });
+        }
+
         private CarrierBatchResult QueueSubmission(Operation[] input)
         {
             var scope = new ReferenceScope(mInstance, mFrame);
@@ -251,6 +258,9 @@ namespace NexusFramework.ECS
 
         private sealed class Operation
         {
+            internal readonly ECSCarrierService.ReferenceBinding[] References;
+            internal Operation(ECSCarrierService.ReferenceBinding[] references) => References = references;
+
             internal readonly CarrierOperation Item;
             internal readonly CarrierExtensionCommand Extension;
             internal readonly BoundTarget Target;

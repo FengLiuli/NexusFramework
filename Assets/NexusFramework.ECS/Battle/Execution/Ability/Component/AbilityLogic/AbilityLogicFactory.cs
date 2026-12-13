@@ -60,6 +60,9 @@ namespace NexusFramework.GAS.ECS
             _logicTypes[typeName] = logicType;
         }
 
+        public static Type GetAbilityLogicType(string typeName) =>
+            _logicTypes.TryGetValue(typeName, out var type) ? type : null;
+
         public static void RegisterAbilityLogicParam(string typeName, Type paramType)
         {
             _logicParamTypes[typeName] = paramType;

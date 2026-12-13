@@ -23,6 +23,6 @@
 
 ## NF 组件代码索引
 
-- [AddressablesDataPackSource.cs](../../Assets/NexusFramework.Config.Addressables/AddressablesDataPackSource.cs) · `PreloadAsync`、`CompleteAsset`、`Load`、`Dispose`：预取、释放及同步输入交接。
+- [AddressablesDataPackSource.cs](../../Assets/NexusFramework.Config/Integrations/Addressables/AddressablesDataPackSource.cs) · `PreloadAsync`、`CompleteAsset`、`Load`、`Dispose`：预取、释放及同步输入交接。
 - [DataPackDataSources.cs](../../Assets/NexusFramework.Config/DataPackDataSources.cs) · `DataPackInput`：各文本来源共用标识校验与完整 JSON 解析，不扩张公开 API。
 - [AddressablesDataPackSourceTests.cs](../../Assets/Tests/ConfigAddressables/AddressablesDataPackSourceTests.cs) · `LocalConfigCatalogFixture`：隔离的 Catalog 与本地 Bundle；用同一正式 Demo 验证实际合并，并观察成功、失败与销毁分支的引用释放。

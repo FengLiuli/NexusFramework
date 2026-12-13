@@ -177,8 +177,9 @@ namespace NexusFramework.ECS
         private readonly string[] mTagLineage;
 
         internal SnapshotRow(Entity entity, int typeId, Dictionary<Type, SnapshotTrait> traits, string[] tags, int? battleLevel = null,
-            Dictionary<int, Dictionary<string, double>> keyedAttributes = null)
+            Dictionary<int, Dictionary<string, double>> keyedAttributes = null, ECSCarrierService.ReferenceView reference = null)
         {
+            Reference = reference;
             Entity = entity;
             TypeId = typeId;
             BattleLevel = battleLevel;
@@ -204,6 +205,7 @@ namespace NexusFramework.ECS
         internal Entity Entity { get; }
         internal int TypeId { get; }
         internal int? BattleLevel { get; }
+        internal ECSCarrierService.ReferenceView Reference { get; }
         private readonly Dictionary<int, Dictionary<string, double>> mKeyedAttributes;
 
         internal bool TryGetAttributeValue(int setId, string fieldKey, out double value)

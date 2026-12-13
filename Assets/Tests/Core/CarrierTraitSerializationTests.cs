@@ -37,6 +37,17 @@ namespace NexusFramework.Core.Tests
         public List<int> values = new();
     }
 
+    // 自定义描述只写数值对象，不依赖 Unity 自动序列化外层字段。
+    public sealed class RuntimeStatsTestTrait : ScriptableObjectDataTrait, ICarrierNumericTrait
+    {
+        [NonSerialized] public SerializationTestTrait stats = new();
+
+        public override string ToJson() => stats.ToJson();
+        public override void FromJson(string json) => stats.FromJson(json);
+        public bool TryGetValue(string key, out double value) => stats.TryGetValue(key, out value);
+        public bool TrySetValue(string key, double value) => stats.TrySetValue(key, value);
+    }
+
     /// <summary>
     ///     第二个 Trait，用于验证多 Trait 恢复。
     /// </summary>
@@ -154,6 +165,42 @@ namespace NexusFramework.Core.Tests
             Assert.That(enumerated.values, Is.EqualTo(new[] { 1, 2 }));
             enumerated.values.Clear();
             Assert.That(manager.GetTrait<MutableCollectionTestTrait>(id).values, Is.EqualTo(new[] { 1, 2 }));
+        }
+
+        [Test]
+        public void ScriptableObjectTrait_CustomSerializedReadsCannotBypassMmcOrTrackLaterWrites()
+        {
+            ICarrierService carrier = manager;
+            var id = carrier.CreateCarrier("Test");
+            var type = typeof(RuntimeStatsTestTrait);
+            const string key = nameof(SerializationTestTrait.value);
+            Assert.That(carrier.AddTrait(id, type, "{\"value\":40}"), Is.True);
+
+            RuntimeStatsTestTrait direct = null, enumerated = null;
+            try
+            {
+                direct = carrier.GetTrait<RuntimeStatsTestTrait>(id);
+                enumerated = (RuntimeStatsTestTrait)carrier.GetAllTraits(id).Single();
+                Assert.That(direct.stats.value, Is.EqualTo(40));
+                direct.stats.value = -1;
+                Assert.That(enumerated.stats.value, Is.EqualTo(40));
+                Assert.That(enumerated.TrySetValue(key, 99), Is.True);
+
+                Assert.That(carrier.TryGetValue(id, type, key, out var before), Is.True);
+                Assert.That(before, Is.EqualTo(40));
+                Assert.That(carrier.ModifyValue(id, type, key,
+                    new[] { new CarrierModifier(CarrierModifierOperation.FinalAdd, 2) }), Is.True);
+                Assert.That(carrier.TryGetValue(id, type, key, out var after), Is.True);
+                Assert.That(after, Is.EqualTo(42));
+                Assert.That(direct.stats.value, Is.EqualTo(-1));
+                Assert.That(enumerated.stats.value, Is.EqualTo(99));
+            }
+            finally
+            {
+                // 读副本是临时 Unity 对象，存储实例由架构清理。
+                if (direct != null) UnityEngine.Object.DestroyImmediate(direct);
+                if (enumerated != null) UnityEngine.Object.DestroyImmediate(enumerated);
+            }
         }
 
         [Test]

@@ -1,0 +1,7 @@
+{
+    "name": "NexusFramework.ContentPacks.Sdk",
+    "rootNamespace": "NexusFramework.ContentPacks.Sdk",
+    "autoReferenced": false,
+    "overrideReferences": true,
+    "noEngineReferences": true
+}

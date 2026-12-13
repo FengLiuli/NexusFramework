@@ -1,9 +1,13 @@
 # Changelog
 
-最后编辑版本：2.1.2
+最后编辑版本：2.2.0
 
 本文件记录 `com.nexusframework.gas` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
+
+## 2.2.0
+
+- 增加可选 Config 适配、JSON 组合加载和宿主 Cue 隔离，配套 Core 2.2.0 与 ECS 0.2.0-pre.1。
 
 ## [2.1.2] - 2026-12-09
 

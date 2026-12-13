@@ -4,6 +4,80 @@ using NexusFramework.GAS.ECS;
 
 namespace NexusFramework.GAS.Demo
 {
+    // 表格示例与编程式四技能共用编号，注册类型而不覆盖任何角色配置。
+    public static class DemoTableAbilities
+    {
+        public static void Register()
+        {
+            Register<ALMoveTo, XParamVector3>();
+            Register<ALUnitMove, XParamNone>();
+            Register<ALUnitRotateByDrag, XParamNone>();
+            Register<ALDebugLog, XParamString>();
+            Register<ALApplyEffect, XParamEffectIDs>();
+            Register<ALTimeline, XParamALTimelineID>();
+            AbilityLogicFactory.RegisterAbilityTask(nameof(TaskDebug), typeof(TaskDebug));
+            AbilityLogicFactory.RegisterAbilityTaskParam(nameof(TaskDebug), typeof(XParamString));
+            AbilityLogicFactory.RegisterAbilityTask(nameof(TaskApplyEffects), typeof(TaskApplyEffects));
+            AbilityLogicFactory.RegisterAbilityTaskParam(nameof(TaskApplyEffects), typeof(XParamApplyEffects));
+            TargetCatcherHelper.RegisterTargetCatcher(nameof(CatchSelf), typeof(CatchSelf), typeof(XParamNone));
+        }
+
+        private static void Register<TLogic, TParam>() where TLogic : AbilityLogicBase where TParam : XParam
+        {
+            AbilityLogicFactory.Register(typeof(TLogic).Name, typeof(TLogic));
+            AbilityLogicFactory.RegisterAbilityLogicParam(typeof(TLogic).Name, typeof(TParam));
+        }
+
+        // 由输入端传入本次位移或偏航角；不在逻辑步中轮询设备。
+        private abstract class TransformAbility : AbilityLogicBase
+        {
+            protected TransformAbility(Entity ability, EntityManager manager) : base(ability, manager) { }
+            protected abstract void Apply(UnityEngine.Transform target);
+
+            public override void ActivateAbility(GlobalTimer timer)
+            {
+                var owner = TargetResolver?.GetGameObject(OwnerEntity);
+                if (owner != null) Apply(owner.transform);
+                TryEndSelf();
+            }
+
+            public override void EndAbility(GlobalTimer timer) { }
+            public override void CancelAbility(GlobalTimer timer) { }
+            public override void AbilityTick(GlobalTimer timer) { }
+        }
+
+        private sealed class ALMoveTo : TransformAbility
+        {
+            public ALMoveTo(Entity ability, EntityManager manager) : base(ability, manager) { }
+            protected override void Apply(UnityEngine.Transform target)
+            {
+                if (GetParam() is XParamVector3 destination) target.position = destination.Value;
+            }
+        }
+
+        private sealed class ALUnitMove : TransformAbility
+        {
+            public ALUnitMove(Entity ability, EntityManager manager) : base(ability, manager) { }
+            protected override void Apply(UnityEngine.Transform target)
+            {
+                if (GetParam() is XParamVector3 delta) target.position += delta.Value;
+            }
+            public override void EndAbility(GlobalTimer timer) => SetParam(null);
+            public override void CancelAbility(GlobalTimer timer) => SetParam(null);
+        }
+
+        private sealed class ALUnitRotateByDrag : TransformAbility
+        {
+            public ALUnitRotateByDrag(Entity ability, EntityManager manager) : base(ability, manager) { }
+            protected override void Apply(UnityEngine.Transform target)
+            {
+                if (GetParam() is XParamFloat yaw) target.Rotate(0f, yaw.Value, 0f, UnityEngine.Space.World);
+            }
+            public override void EndAbility(GlobalTimer timer) => SetParam(null);
+            public override void CancelAbility(GlobalTimer timer) => SetParam(null);
+        }
+    }
+
     /// <summary>
     /// Fireball (1001) — 对自身施加火焰伤害
     /// </summary>

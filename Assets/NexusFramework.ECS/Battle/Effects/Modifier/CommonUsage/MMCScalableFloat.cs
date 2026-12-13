@@ -14,7 +14,7 @@ namespace NexusFramework.GAS.ECS
 
         public override float CalculateMagnitude(MmcContext context, float magnitude)
         {
-            return magnitude * k + b;
+            return Parameter == null ? magnitude * k + b : magnitude * Parameter.K + Parameter.B;
         }
     }
 }

@@ -10,30 +10,67 @@ namespace NexusFramework.GAS.ECS
 {
     public static class CueHelper
     {
-        private static readonly Dictionary<string, Type> CueTypeMap = new();
-        private static readonly Dictionary<string, Type> CueParamTypeMap = new();
-        private static readonly Dictionary<string, string> CueType2CueParamTypeMap = new();
+        private static readonly HashSet<Registry> Registries = new();
+        private static readonly Registry Global = new();
 
-        public static void RegisterCue(string sType, Type logicType, Type cueParamType)
+        public sealed class Registry : IDisposable
         {
-            CueTypeMap[sType] = logicType;
-            CueParamTypeMap[cueParamType.Name] = cueParamType;
-            CueType2CueParamTypeMap[sType] = cueParamType.Name;
+            internal readonly Dictionary<string, (Type Logic, Type Param)> Entries = new();
+            private bool _disposed;
+
+            public void Register(string name, Type logic, Type param)
+            {
+                if (_disposed) throw new ObjectDisposedException(nameof(Registry));
+                if (string.IsNullOrEmpty(name)) throw new ArgumentException("A cue name is required.", nameof(name));
+                if (logic == null) throw new ArgumentNullException(nameof(logic));
+                if (param == null) throw new ArgumentNullException(nameof(param));
+                if (Entries.TryGetValue(name, out var existing) && existing != (logic, param))
+                    throw new InvalidOperationException($"Conflicting cue registration for '{name}': {existing.Logic} ({existing.Param}) vs {logic} ({param}).");
+                Entries[name] = (logic, param);
+                Registries.Add(this);
+            }
+
+            public Type GetCueType(string name) =>
+                name != null && Entries.TryGetValue(name, out var entry) ? entry.Logic : null;
+
+            public Type GetCueLogicParamType(string name) =>
+                name != null && Entries.TryGetValue(name, out var entry) ? entry.Param : null;
+
+            public Type GetCueLogicParamType(Type logic) => UniqueParameter(Entries.Values, logic);
+
+            public List<string> GetCueTypeNames() => Entries.Keys.ToList();
+
+            public void Dispose()
+            {
+                Registries.Remove(this);
+                Entries.Clear();
+                _disposed = true;
+            }
         }
+
+        // 老入口没有宿主信息，逻辑和参数必须共同唯一，不能按注册顺序挑选。
+        private static (Type Logic, Type Param) Resolve(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return default;
+            (Type Logic, Type Param) result = default;
+            foreach (var registry in Registries)
+            {
+                if (!registry.Entries.TryGetValue(name, out var entry)) continue;
+                if (result.Logic != null && result != entry) return default;
+                result = entry;
+            }
+            return result;
+        }
+
+        public static void RegisterCue(string sType, Type logicType, Type cueParamType) =>
+            Global.Register(sType, logicType, cueParamType);
 
         public static void RegisterCue<T>(string sType, Type cueParam) where T : GameplayCueBase
         {
             RegisterCue(sType, typeof(T), cueParam);
         }
 
-        public static Type GetCueType(string sType)
-        {
-            if (CueTypeMap.TryGetValue(sType, out var type)) return type;
-#if UNITY_EDITOR
-            Debug.LogError($"[NF.GAS] CueTypeMap中没有找到类型: {sType}");
-#endif
-            return null;
-        }
+        public static Type GetCueType(string sType) => Resolve(sType).Logic;
 
         public static int GetCueTypeCode(string sType)
         {
@@ -42,19 +79,26 @@ namespace NexusFramework.GAS.ECS
 
         public static List<string> GetCueTypeNames()
         {
-            return CueTypeMap.Keys.ToList();
+            return Registries.SelectMany(r => r.Entries.Keys).Distinct()
+                .Where(name => Resolve(name).Logic != null).ToList();
         }
 
-        public static Type GetCueLogicParamType(string cueType)
-        {
-            return CueType2CueParamTypeMap.TryGetValue(cueType, out var cueParam) ? CueParamTypeMap[cueParam] : null;
-        }
+        public static Type GetCueLogicParamType(string cueType) => Resolve(cueType).Param;
 
-        public static Type GetCueLogicParamType(Type cueType)
+        public static Type GetCueLogicParamType(Type cueType) =>
+            UniqueParameter(Registries.SelectMany(r => r.Entries.Values), cueType);
+
+        private static Type UniqueParameter(IEnumerable<(Type Logic, Type Param)> entries, Type cueType)
         {
-            if (cueType == null) return null;
-            var cueParam = CueType2CueParamTypeMap[cueType.Name];
-            return CueParamTypeMap[cueParam];
+            Type param = null;
+            foreach (var entry in entries)
+            {
+                if (entry.Logic != cueType) continue;
+                // 别名指定了不同参数时，只有按注册名查询才无歧义。
+                if (param != null && param != entry.Param) return null;
+                param = entry.Param;
+            }
+            return param;
         }
 
         public static Type GetCueLogicParamType(int cueTypeCode)
@@ -93,12 +137,8 @@ namespace NexusFramework.GAS.ECS
 
         public static GameplayCueBase TryCreateCue(string cueType, XParam param, IGASEntityResolver resolver = null)
         {
-            if (CueTypeMap.TryGetValue(cueType, out var type))
-                return TryCreateCue(type, param, resolver);
-#if UNITY_EDITOR
-            Debug.LogError($"[NF.GAS] 创建Cue失败: Can't find Cue for cueType [{cueType}].");
-#endif
-            return null;
+            var logic = GetCueType(cueType);
+            return logic == null ? null : TryCreateCue(logic, param, resolver);
         }
 
         public static MCCue InitInstantCueFromEffect(MCCue cue, Entity cueEntity, Entity ge)

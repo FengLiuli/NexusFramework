@@ -14,6 +14,7 @@ namespace NexusFramework.GAS.ECS
         
         public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity ge)
         {
+            if (tags == null || tags.Length == 0) return;
             entityManager.AddComponent<CApplicationCondition>(ge);
             entityManager.SetComponentData(ge, new CApplicationCondition
             {

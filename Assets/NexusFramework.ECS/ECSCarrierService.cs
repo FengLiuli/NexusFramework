@@ -639,7 +639,8 @@ namespace NexusFramework.ECS
                 }
             int? level = entities.HasComponent<NexusFramework.GAS.ECS.CAscBasicData>(entity)
                 ? entities.GetComponentData<NexusFramework.GAS.ECS.CAscBasicData>(entity).Level : (int?)null;
-            return new SnapshotRow(entity, root.TypeId, traits, tags.CopyStoredTags(id), level, keyedAttributes);
+            return new SnapshotRow(entity, root.TypeId, traits, tags.CopyStoredTags(id), level, keyedAttributes,
+                CaptureReference(entity));
         }
 
         public int TotalCarrierCount => Runtime.Published.CarrierCount;

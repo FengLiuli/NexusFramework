@@ -20,7 +20,7 @@ namespace NexusFramework.ECS
             foreach (var submission in submissions)
                 foreach (var operation in submission.Operations)
                     if (operation.Item != null) all.Add(operation);
-                    else if (operation.Extension != null) extensionCommands.Add(operation);
+                    else if (operation.Extension != null || operation.References != null) extensionCommands.Add(operation);
             var creations = new Dictionary<CarrierPendingReference, Creation>();
             var destroys = new Dictionary<int, Operation>();
             var dirty = new HashSet<int>();
@@ -157,6 +157,12 @@ namespace NexusFramework.ECS
             foreach (var op in extensionCommands)
             {
                 if (ClosingRequested) return dirty;
+                // 引用组依赖已发布的根；销毁优先，整组复核后才允许挂载。
+                if (op.References != null)
+                {
+                    op.Set(carriers.ApplyReferences(op.References, dirty));
+                    continue;
+                }
                 var status = Resolve(op.Target, direct: true, out var id);
                 var related = Entity.Null;
                 if (op.Reads != null)

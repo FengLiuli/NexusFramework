@@ -3,22 +3,27 @@
     "ID": 0,
     "Name": "测试单位",
     "Desc": "",
-    "Level": 0,
-    "Tag": [],
+    "Level": 3,
+    "Tag": [
+      200
+    ],
     "AttrSet": [
       2
     ],
     "Ability": [
       1001,
       1002,
-      1003
+      1003,
+      1004,
+      1005,
+      1006
     ]
   },
   {
     "ID": 1,
     "Name": "测试飞弹",
     "Desc": "",
-    "Level": 0,
+    "Level": 1,
     "Tag": [],
     "AttrSet": [
       3
@@ -29,14 +34,9 @@
     "ID": 2,
     "Name": "测试武器",
     "Desc": "",
-    "Level": 0,
+    "Level": 1,
     "Tag": [],
     "AttrSet": [],
-    "Ability": [
-      2001,
-      2002,
-      2003,
-      2004
-    ]
+    "Ability": []
   }
 ]

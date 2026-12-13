@@ -16,12 +16,14 @@ namespace NexusFramework.GAS.Editor
         private const string MenuRoot = "Tools/NexusFramework/GAS/Config Tables/";
         private const string TemplateSchemaGuid = "5f2f84c228e94762b169c8f737b1cb51";
         private const string Manifest = "config-pack.json";
-        private static readonly string[] sTemplateFiles =
+        private static readonly string[] sTemplateFiles = new[]
         {
             Manifest, "luban.conf", "Tables.xml", "Overlay/luban.conf",
-            "Data/attribute_sets.xlsx", "Data/attributes.xlsx", "Data/ascs.xlsx",
-            "Overlay/attribute_sets.xlsx", "Overlay/attributes.xlsx", "Overlay/ascs.xlsx"
-        };
+        }.Concat(new[]
+        {
+            "attribute_sets", "attributes", "ascs", "tags", "asc_tags", "grants",
+            "abilities", "timelines", "effects", "cues", "mmcs"
+        }.SelectMany(name => new[] { $"Data/{name}.xlsx", $"Overlay/{name}.xlsx" })).ToArray();
 
         [MenuItem(MenuRoot + "Create Empty Tables")]
         private static void CreateMenu()

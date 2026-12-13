@@ -1,12 +1,12 @@
 # G003 GAS：制作角色、技能与战斗效果
 
-本指南适用于发布标签 `gas-v2.1.2`；不要混用旧版示例。
+本指南适用于发布标签 `gas-v2.2.0`；不要混用旧版示例。
 
 ## 内容清单
 
-最后编辑版本：2.1.2
+最后编辑版本：2.2.0
 
-本文面向用 NexusFramework 制作 Unity 玩法的开发者，适用于**Core `2.1.2`、ECS `0.1.0-pre.1` 与 GAS `2.1.2` 的配套组合**。当前 `GASArchitecture` 在同一个 Carrier 根实体上启用战斗能力；写入通过请求提交，读取来自已发布快照。若你安装的是 Core/GAS `2.1.0` 的 Git 包，请改用 [G006 发布版 GAS](G006-released-packages.md#released-gas)。
+本文面向用 NexusFramework 制作 Unity 玩法的开发者，适用于**Core `2.2.0`、ECS `0.2.0-pre.1` 与 GAS `2.2.0` 的配套组合**。当前 `GASArchitecture` 在同一个 Carrier 根实体上启用战斗能力；写入通过请求提交，读取来自已发布快照。若你安装的是 Core/GAS `2.1.0` 的 Git 包，请改用 [G006 发布版 GAS](G006-released-packages.md#released-gas)。
 
 新宿主先从[接入自己的工程](#接入自己的工程)跑通 HP 示例；遇到扣费、冷却、效果堆叠或 UI 刷新时，转到 [G007 战斗配方](G007-gas-recipes.md)。
 
@@ -359,9 +359,48 @@ taskParameter.SetCatcherType(catcher.FullName);
 
 ## 配置生成与工具
 
-- **代码配置**：通过 `GetModel<ConfigModel>()` 的 `RegisterAscConfig`、`RegisterAttrSetDef`、`RegisterTagHierarchy`、`RegisterAbility`、`RegisterEffect`、`RegisterTimelineAbility` 等注册。`RegisterCues` / `RegisterMmcs` 将加载器结果存入配置模型，Cue/MMC 的配置数组索引不等同于 Runtime 类型注册。不要依赖默认 [`JsonConfigLoader`](../../Assets/NexusFramework.GAS/Config/JsonConfigLoader.cs) 加载完整表：当前只实现文件读取与单 `TagNode` 解析，Ability、Effect、Cue、MMC、ASC、属性集和时间轴的解析/查询是空实现或默认返回。
+- **代码配置**：通过 `GetModel<ConfigModel>()` 的 `RegisterAscConfig`、`RegisterAttrSetDef`、`RegisterTagHierarchy`、`RegisterAbility`、`RegisterEffect`、`RegisterTimelineAbility` 等注册。`RegisterCues` / `RegisterMmcs` 将加载器结果存入配置模型，Cue/MMC 的配置数组索引不等同于 Runtime 类型注册。默认 [`JsonConfigLoader`](../../Assets/NexusFramework.GAS/Config/JsonConfigLoader.cs) 支持文件读取、单 `TagNode` 和下列单对象子集，不加载完整 Luban 表。ASC、属性集和时间轴查询仍返回 `null`。
 - **表格与项目加载器**：按 [G004 Luban 工作流](G004-luban-workflow.md)校验并导出表类和数据，随后运行 `NF.GAS > Generate > LubanConfigLoader` 生成桥接，不能只跑 Luban 就停。宿主可覆写 `CreateConfigLoader()`；把表转换并注册到 `ConfigModel` 的步骤放在组件初始化后、`base.OnInitialized()` 安装战斗与 Tag 映射前。先注册好转换依赖的逻辑、Task、Catcher、Cue 和 MMC 类型。仓库生成表中的部分逻辑只存在配置类型，不等于有运行时实现。
 - **编辑器**：`NF.GAS > Settings` 设置表工程和输出位置；`NF.GAS > 导出 Luban JSON 表` 走项目配置的导出流程。不要手改生成文件或把项目外的工具路径当作 UPM 包自带内容。`GeneralGasChoiceHelper.AttrSets` 等仍可能是占位，查配置以 `ConfigModel` 和源表为准。反射创建类型的方案应自行验证目标构建（含 IL2CPP/裁剪），Editor 可见不代表 Player 中保留。
+
+### 默认 JSON 单条格式
+
+每次只解析一个对象，字段顺序不限，大小写敏感。示例中的 `Type` 是宿主预注册的键，不是 CLR 类型名。
+
+| 入口 | 单文件示例 | 运行时含义 |
+|---|---|---|
+| `ParseGameplayEffect` | `{"DurationFrames":30,"GrantedTag":200}` | 按帧持续，授予一个已映射的 Tag。两项均为正 Int32。 |
+| `ParseAbility` | `{"Code":9,"Type":"demo.log","Value":"ready"}` | 正 Int32 技能码、等级 0。用 `AbilityLogicFactory.Register` 和 `RegisterAbilityLogicParam` 分别注册 `ALDebugLog` 和 `XParamString`。 |
+| `ParseGameplayCue` | `{"Type":"demo.cue","Value":1.5}` | 用 `CueHelper.RegisterCue` 注册具有公开无参构造器的 Cue 和 `XParamFloat`。无标签限制。 |
+| `ParseMmc` | `{"Type":"demo.scale","K":2,"B":-1}` | 用 `GasMmcHelper.RegisterMmc` 注册 `MMCScalableFloat` 和 `MmcParaFloatScale`，输入 4 得 7。 |
+
+技能和 Cue 的 `Value` 依参数注册而定：`XParamNone` 必须省略，`XParamString` 用非空白字符串，`XParamFloat` 用有限数值。`K/B` 也必须是有限单精度数值。整条输入最长 4096 个 UTF-16 代码单元，容器最多六层，不接受字符串转义、空数组、重复或额外字段。未注册、不支持或非法的输入，技能和效果返回 `null`，Cue 和 MMC 返回默认结构体（类型名为空）。解析器通过工厂查询注册，不按字符串动态加载类型。有效 Cue 和 MMC 返回注册名与 `Param`，不是 ECS 运行时实例。
+
+`ConfigModel.LoadEffect` / `LoadAbility` 与对应目录入口逐文件更新：缺文件、空白内容、解析返回空数组、`null` 或含空组件的数组均保留旧值。读取或解析抛出的异常仍向上传递，不提供整目录回滚。技能基础组件的 `Code` 与注册 ID（目录模式为文件名）不一致时也保留旧值。直接调用 `RegisterAbility`、`RegisterEffect` 仍允许显式覆盖为空。
+
+#### 组合配置
+
+```json
+{
+  "Code": 9, "Type": "demo.cast", "Level": 1,
+  "Cost": {"Modifiers": [{"AttrSetCode": 1, "AttrCode": 2, "Operation": "Minus", "Magnitude": 5}]},
+  "Cooldown": {"DurationFrames": 30, "GrantedTags": [200]}
+}
+```
+
+`demo.cast` 须注册为使用 `XParamNone` 的技能逻辑，且激活时主动执行 `TaskDoCost`、`TaskDoCooldown`。`Level` 可省略，默认 0。`Cost` 仅接受瞬时、正数、不同属性的 `Minus` 修改器，不带 MMC。`Cooldown` 只接受正帧数与授予标签。任一子项非法会拒绝整条技能。技能还可组合 `AssetTags`、`ActivationOwnedTags`、`ActivationRequiredTags`、`ActivationBlockedTags`、`CancelAbilityWithTags`、`BlockAbilityWithTags`。
+
+```json
+{
+  "Modifiers": [{"AttrSetCode": 1, "AttrCode": 2, "Operation": "Add", "Magnitude": 4,
+                 "MMC": {"Type": "demo.scale", "K": 2, "B": -1}}],
+  "CueOnApply": [{"Type": "demo.cue", "Value": 1.5}]
+}
+```
+
+效果至少含授予标签、`Modifiers` 或 `CueOnApply` 之一。省略 `DurationFrames` 表示瞬时；仅持续效果可用 `GrantedTag` 或 `GrantedTags`（二选一）、`OngoingRequiredTags`、`ImmunityTags`。两类效果均可带 `AssetTags`、`ApplicationRequiredTags`。标签数组为不重复的正整数，条件数组按全部匹配处理。修改器使用正整数属性集码和属性码，操作为 `Add`、`Minus`、`Multiply`、`Divide` 或 `Override`；`Divide` 禁用零除数和 MMC。内联 Cue/MMC 通过公开注册表转成 ECS 配置；独立解析的结果仍由宿主注册。
+
+以上是固定组件组合，不覆盖周期、堆叠、授予技能、时间轴或自定义组件；这些场景使用编程式配置或 Luban。
 
 ## 排查顺序
 

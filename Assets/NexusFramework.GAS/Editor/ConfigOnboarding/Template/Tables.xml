@@ -2,4 +2,12 @@
     <table name="TbGasConfigAttributeSets" value="AttributeSetRow" readSchemaFromFile="true" mode="map" index="ID" input="attribute_sets.xlsx" />
     <table name="TbGasConfigAttributes" value="AttributeRow" readSchemaFromFile="true" mode="map" index="ID" input="attributes.xlsx" />
     <table name="TbGasConfigAscs" value="AscRow" readSchemaFromFile="true" mode="map" index="ID" input="ascs.xlsx" />
+    <table name="TbGasConfigTags" value="TagRow" readSchemaFromFile="true" mode="map" index="ID" input="tags.xlsx" />
+    <table name="TbGasConfigAscTags" value="AscTagRow" readSchemaFromFile="true" mode="map" index="ID" input="asc_tags.xlsx" />
+    <table name="TbGasConfigGrants" value="GrantRow" readSchemaFromFile="true" mode="map" index="ID" input="grants.xlsx" />
+    <table name="TbGasConfigAbilities" value="AbilityRow" readSchemaFromFile="true" mode="map" index="ID" input="abilities.xlsx" />
+    <table name="TbGasConfigTimelines" value="TimelineRow" readSchemaFromFile="true" mode="map" index="ID" input="timelines.xlsx" />
+    <table name="TbGasConfigEffects" value="EffectRow" readSchemaFromFile="true" mode="map" index="ID" input="effects.xlsx" />
+    <table name="TbGasConfigCues" value="CueRow" readSchemaFromFile="true" mode="map" index="ID" input="cues.xlsx" />
+    <table name="TbGasConfigMmcs" value="MmcRow" readSchemaFromFile="true" mode="map" index="ID" input="mmcs.xlsx" />
 </module>

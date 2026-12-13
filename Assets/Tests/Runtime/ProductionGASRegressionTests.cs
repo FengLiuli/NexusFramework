@@ -13,7 +13,7 @@ using Unity.Entities;
 
 namespace NexusFramework.GAS.Tests.Runtime
 {
-    public sealed class ProductionGASRegressionTests
+    public sealed partial class ProductionGASRegressionTests
     {
         private const string ActorType = "test:gas-regression/actor";
         private const string CooldownTag = "test.gas.regression.cooldown";
@@ -46,6 +46,76 @@ namespace NexusFramework.GAS.Tests.Runtime
             public override void InitParameters(XParam xParam) { }
             public override void OnActivate(float time) => Started.Add(GetTargetAscGameObject());
             public override void OnDeactivate(float time) => Stopped.Add(GetTargetAscGameObject());
+            public readonly List<UnityEngine.GameObject> Detached = new();
+            public int DestroyCount;
+            public override void OnRemove(float time) => Detached.Add(GetTargetAscGameObject());
+            public override void OnDestroy(float time) => DestroyCount++;
+        }
+
+        public enum CueTermination { Dispel, DestroySource, DestroyTarget, DisposeHost }
+
+        [TestCase(CueTermination.Dispel)]
+        [TestCase(CueTermination.DestroySource)]
+        [TestCase(CueTermination.DestroyTarget)]
+        [TestCase(CueTermination.DisposeHost)]
+        public void DurationCueTerminatesOnceOnBoundActor(CueTermination termination)
+        {
+            var presentation = new UnityEngine.GameObject("Forced Cue Target");
+            try
+            {
+                DurationCueProbe cue;
+                using (var host = new Host(30f, useTimeline: false))
+                {
+                    var source = CreateActor(host);
+                    var created = RequireQueued(host.RequestCreateGASCarrier(ActorType, ActorConfig, presentation));
+                    Advance(host);
+                    var target = created.Results[0].CarrierId;
+                    var model = host.GetModel<ConfigModel>();
+                    var config = new NexusFramework.GAS.ECS.GameplayCueConfig(typeof(DurationCueProbe), new XParamNone());
+                    model.RegisterEffect(DamageEffect, new GameplayEffectComponentConfig[]
+                    {
+                        new ConfDuration { duration = -1, timeUnit = TimeUnit.Frame },
+                        new ConfAssetTags { tags = new[] { MarkChild } },
+                        new ConfCueOnTick { cues = new[] { config } }
+                    });
+                    AssertSucceededAfterAdvance(host, host.RequestApplyEffect(DamageEffect, target, source), target);
+                    var manager = host.GetService<IAbilityWorldService>().EntityManager;
+                    using var query = manager.CreateEntityQuery(ComponentType.ReadOnly<MCCue>());
+                    var entity = query.GetSingletonEntity();
+                    cue = (DurationCueProbe)manager.GetComponentObject<MCCue>(entity).cue;
+                    var effect = cue.GetEffectEntity();
+                    Assert.That(manager.Exists(effect), Is.True);
+                    Assert.That(cue.Started, Is.EqualTo(new[] { presentation }));
+                    Assert.That(cue.Stopped, Is.Empty);
+
+                    if (termination == CueTermination.Dispel)
+                    {
+                        const int dispel = 22;
+                        RegisterDispel(model, dispel, new ConfRemoveEffectWithTags { all = new[] { MarkParent } });
+                        AssertSucceededAfterAdvance(host, host.RequestApplyEffect(dispel, target, source), target);
+                        Advance(host);
+                    }
+                    else if (termination != CueTermination.DisposeHost)
+                    {
+                        var actor = termination == CueTermination.DestroySource ? source : target;
+                        AssertSucceededAfterAdvance(host, host.RequestDestroyGASCarrier(actor), actor);
+                    }
+
+                    // 不允许宿主退出时补偿此前遗漏的回收。
+                    if (termination != CueTermination.DisposeHost)
+                    {
+                        Assert.That(manager.Exists(effect), Is.False);
+                        Assert.That(cue.Stopped, Is.EqualTo(new[] { presentation }));
+                        Assert.That(manager.Exists(entity), Is.False, "The duration cue outlived its effect.");
+                        Advance(host);
+                    }
+                }
+                Assert.That(cue.Started, Is.EqualTo(new[] { presentation }));
+                Assert.That(cue.Stopped, Is.EqualTo(new[] { presentation }));
+                Assert.That(cue.Detached, Is.EqualTo(new[] { presentation }));
+                Assert.That(cue.DestroyCount, Is.EqualTo(1));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(presentation); }
         }
 
         [Test]
@@ -78,6 +148,9 @@ namespace NexusFramework.GAS.Tests.Runtime
                 for (var i = 0; i < 5; i++) Advance(host);
                 Assert.That(cue.Started, Has.Count.EqualTo(1));
                 Assert.That(cue.Stopped, Is.EqualTo(new[] { presentation }));
+                Assert.That(cue.Detached, Is.EqualTo(new[] { presentation }));
+                Assert.That(cue.DestroyCount, Is.EqualTo(1));
+                Assert.That(manager.Exists(entity), Is.False);
             }
             finally { UnityEngine.Object.DestroyImmediate(presentation); }
         }
@@ -267,7 +340,7 @@ namespace NexusFramework.GAS.Tests.Runtime
             }
         }
 
-        public enum ImmediateCooldownCase { LaterTag, Immune, Inactive, NonShared, StackingOverflow }
+        public enum ImmediateCooldownCase { LaterTag, Immune, Inactive, NonShared, StackingOverflow, MissingCondition }
 
         [TestCase(ImmediateCooldownCase.LaterTag)]
         [TestCase(ImmediateCooldownCase.Immune)]
@@ -515,6 +588,75 @@ namespace NexusFramework.GAS.Tests.Runtime
             Assert.That(ReadKeyed(host, id, Stats, Mana, out _), Is.False);
             AssertSucceededAfterAdvance(host, host.RequestEnableGASCarrier(id, ActorConfig), id);
             Assert.That(ReadRegisteredAttribute(host, id, Mana), Is.EqualTo(10d));
+        }
+
+        [Test]
+        public void EffectGrantedAbilityChargesTargetOnceAndExpiresWithoutRemovingOriginalAbilities()
+        {
+            const int grantedCode = 13;
+            const int duration = 8;
+            const float initialMana = 30f;
+            using var host = new Host(initialMana, useTimeline: false);
+            var source = CreateActor(host);
+            var target = SpawnActor(host);
+            var carriers = (ECSCarrierService)host.GetService<ICarrierService>();
+            Assert.That(carriers.TryGetStoredEntity(target, out var root), Is.True);
+            var manager = host.GetService<IAbilityWorldService>().EntityManager;
+            var originals = TargetAbilities();
+            Assert.That(originals.Select(AbilityCode), Is.EquivalentTo(new[] { FirstAbility, SecondAbility }));
+
+            var config = new NexusFramework.GAS.ECS.AbilityConfig(new AbilityComponentConfig[]
+            {
+                new ConfAbilityBaseInfo { Code = grantedCode, Level = 1 },
+                new MCConfAbilityLogic { AbilityLogicType = typeof(ImmediateCostLogic).FullName, Param = new XParamNone() },
+                new ConfAbilityCost { CostComponentConfigs = Subtract(Mana, Cost) }
+            });
+            host.GetModel<ConfigModel>().RegisterEffect(DamageEffect, new GameplayEffectComponentConfig[]
+            {
+                new ConfDuration { duration = duration, timeUnit = TimeUnit.Frame },
+                new MCConfGrantedAbility
+                {
+                    GrantedAbilities = new[]
+                    {
+                        new GrantedAbility
+                        {
+                            AbilityConfig = config, Level = 2,
+                            ActivationPolicy = GrantedAbilityActivationPolicy.WhenAdded,
+                            RemovePolicy = GrantedAbilityRemovePolicy.SyncWithEffect
+                        }
+                    }
+                }
+            });
+            var activated = new List<GASAbilityActivatedEvent>();
+            host.RegisterEvent<GASAbilityActivatedEvent>(activated.Add);
+            AssertSucceededAfterAdvance(host, host.RequestApplyEffect(DamageEffect, target, source), target);
+            // 授予与尝试激活可能分属不同战斗步，不要求在申请回执完成时已扣费。
+            Advance(host);
+            Advance(host);
+            var granted = TargetAbilities().Single(entity => AbilityCode(entity) == grantedCode);
+            var effect = manager.GetComponentData<CGrantedByEffect>(granted).SourceEffect;
+            Assert.That(manager.Exists(effect), Is.True);
+            Assert.That(ReadAttribute(host, target, Mana), Is.EqualTo(initialMana - Cost));
+            Assert.That(ReadAttribute(host, source, Mana), Is.EqualTo(initialMana));
+
+            for (var i = 0; i < duration; i++) Advance(host);
+            Assert.That(manager.Exists(effect), Is.False);
+            Assert.That(manager.Exists(granted), Is.False);
+            var remaining = TargetAbilities();
+            Assert.That(remaining, Is.EquivalentTo(originals));
+            Assert.That(remaining.Select(AbilityCode), Is.EquivalentTo(new[] { FirstAbility, SecondAbility }));
+            Assert.That(activated.Select(evt => (evt.CarrierId, evt.AbilityCode, evt.Success)),
+                Is.EqualTo(new[] { (target, grantedCode, true) }));
+            Assert.That(ReadAttribute(host, target, Mana), Is.EqualTo(initialMana - Cost));
+            Assert.That(ReadAttribute(host, source, Mana), Is.EqualTo(initialMana));
+
+            int AbilityCode(Entity entity) => manager.GetComponentData<CAbilityBaseInfo>(entity).Code;
+
+            Entity[] TargetAbilities()
+            {
+                using var entries = manager.GetBuffer<BAbility>(root).ToNativeArray(Allocator.Temp);
+                return entries.Select(entry => entry.Ability).ToArray();
+            }
         }
 
         [Test]
@@ -1096,6 +1238,10 @@ namespace NexusFramework.GAS.Tests.Runtime
                     };
                     switch (_cooldownCase)
                     {
+                        case ImmediateCooldownCase.MissingCondition:
+                            if (ability == FirstAbility)
+                                effect.Add(new ConfApplicationCondition { tags = new[] { MarkParent } });
+                            break;
                         case ImmediateCooldownCase.LaterTag:
                             effect.Add(new ConfApplicationRequiredTags { all = new[] { MarkParent } });
                             break;

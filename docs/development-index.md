@@ -1,12 +1,39 @@
 # 开发索引
 
+**外部 Unity 项目优先使用 [GitHub URL 安装](guides/G001-install-and-release.md#install)**。本地路径仅供源码联调；Inventory 和 All 不在本次远程安装范围。
+
 最后编辑版本：未发布
 
 未发布工作区的服务分层、域授权和 Carrier 分域见 [D015](designs/D015-core-service-composition.md)、[I003](implementations/I003-core-service-composition-fix.md)及 [T006](tests/T006-core-service-composition-fix.md#m4-verification)。Core / GAS `2.1.0` 的历史实现仍见 [I002](implementations/I002-core-service-composition.md)。里程碑与接续范围见 [P002 修复计划](plans/P002-core-service-composition-fix.md)。交付、验证、已知问题和规划按正文区分。
 
 手册改写的范围与接入入口见 [I005](implementations/I005-developer-guides.md)，示例主流程实际执行记录见 [T008](tests/T008-developer-guides.md)。跨模块未交付、待验证与待裁决项见 [IS004 剩余工作](issues/IS004-development-backlog.md)；已知缺陷以各模块的原问题条目为准。
 
+快速定位：[Core](#nfcore) · [ECS](#nfecs) · [GAS](#nfgas) · [工具链](#项目工具链) · [Config](#nfconfig) · [GAS.Config](#nfgasconfig) · [本地化](#本地化与宽表) · [ContentPacks](#nfcontentpacks) · [Inventory](#nfinventory独立工作树)
+
+从[想法列表](brainstorm-index.md)追溯设计取舍。接续范围见 [P003](plans/P003-is004-next-delivery.md)，未结项与验收边界见 [P004](plans/P004-known-issues-closure.md)，集中验收结果见 [T025](tests/T025-p004-binding-cue-bridge.md)。
+
+## 本地 UPM 安装（未发布）
+
+[按 D013 生成安装清单](designs/D013-package-release.md#工作区本地安装)。六个功能包是 Core、ECS、GAS、Config、Content、Inventory；All 仅声明六包依赖，不含程序集。以下命令在仓库根目录任选其一，仅将输出的 `dependencies` 条目合并到外部工程的 `Packages/manifest.json`，不要覆盖原清单或在本仓库重复安装。
+
+只装 GAS（自动带入 ECS、Core），或安装除库存外的五包：
+
+```bash
+python -I Tools/generate-upm-manifest.py gas
+python -I Tools/generate-upm-manifest.py gas config content
+```
+
+Inventory 仍在独立工作树，未合入。完整安装需使用含 `CarrierGroupIndex.CopyTo` 的工作区 Core，并将示例路径换成含 `package.json` 的库存包目录：
+
+```bash
+python -I Tools/generate-upm-manifest.py all --inventory "D:/Deps/NexusFramework.Inventory"
+```
+
+下文按功能和程序集索引，不是一节一个包。联装 Config 后，GAS 的 `NexusFramework.GAS.Config` 和 Content 的 `NexusFramework.LocalizationForConfig` 才随各自功能包启用；`NexusFramework.Config.Addressables` 随 Config 交付，需另有 Unity Addressables。三者都无需单装 NF 适配包。Content 还包含本地化、内容包编排及其 SDK。安装验证见 [G008](guides/G008-config-data-packs.md#本地-upm-安装未发布)，源码迁移回归见 [T025](tests/T025-p004-binding-cue-bridge.md#2026-12-13-六包收拢后主树专项)。
+
 ## NF.Core
+
+延迟关闭与外部宿主：[D017 设计与兼容](designs/D017-architecture-deferred-shutdown.md) · [T019 Core](tests/T019-core-deferred-shutdown.md) · [T021 ECS](tests/T021-ecs-deferred-shutdown.md) · [T022 Config](tests/T022-config-deferred-shutdown.md) · [引用隔离验收](tests/core-r012-reference-isolation.md)
 
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
@@ -28,10 +55,10 @@
 
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
-| 架构与 ECS 调度 | `GASArchitecture`、`WorldService` | [D015 GAS 装配](designs/D015-core-service-composition.md#托管回归与-gas-适配) · [装配源码](implementations/I003-core-service-composition-fix.md#gas-装配与-tag) · [World 源码](implementations/I001-current-source-entrypoints.md#gas-architecture) · [R012](requirements/R012-core-service-composition.md) · [R013](requirements/R013-ecs-carrier-extension.md) |
-| Carrier、Tag 与桥接 | `GASEntityMapModel`、`EcsTagService` | [映射源码](implementations/I001-current-source-entrypoints.md#gas-bridge-and-tags) · [Tag 域源码](implementations/I003-core-service-composition-fix.md#gas-装配与-tag) · [M4 回归](tests/T006-core-service-composition-fix.md#m4-verification) · [ASC 销毁问题](issues/IS002-gas.md#销毁-asc-不级联) · [R013](requirements/R013-ecs-carrier-extension.md) |
-| Ability 与 Timeline | `AbilityService`、`ALTimelinePlayer` | [运行管线](designs/D011-gas-runtime.md#运行管线) · [源码](implementations/I001-current-source-entrypoints.md#gas-ability-and-timeline) · [验证](tests/T005-project-verification.md#gas-checks) |
-| Effect、Attribute 与 MMC | `EffectService`、`AttributeService`、`GasMmcHelper` | [运行管线](designs/D011-gas-runtime.md#运行管线) · [源码](implementations/I001-current-source-entrypoints.md#gas-effects-and-attributes) · [验证](tests/T005-project-verification.md#gas-checks) · [效果检查限制](issues/IS002-gas.md#附加施加条件与免疫-cue) · [R013（未发布）](requirements/R013-ecs-carrier-extension.md) |
+| 架构与 ECS 调度 | `GASArchitecture`、`BattleRuntime` | [G003 接入](guides/G003-gas-quickstart.md) · [R013 战斗归属](requirements/R013-ecs-carrier-extension.md) · [旧版装配](implementations/I003-core-service-composition-fix.md#gas-装配与-tag) |
+| Carrier、Tag 与桥接 | `ECSCarrierService`、`ECSTagService`、`BattleTags` | [R004 创建 ASC](requirements/R004-runtime-asc-creation-from-luban.md) · [T023 条件与配置](tests/T023-is004-gas-config-integration.md) · [T024 级联与冷却](tests/T024-p004-integration.md) |
+| Ability 与 Timeline | `STryActivateAbility`、`ALTimeline` | [D011 运行管线](designs/D011-gas-runtime.md#运行管线) · [T025 授予与激活](tests/T025-p004-binding-cue-bridge.md) |
+| Effect、Attribute 与 MMC | `BattleAttributes`、`GasMmcHelper` | [附加条件与持续 Cue](implementations/p004-duration-cue.md) · [属性绑定与参数](implementations/p004-binding-and-ability-param.md) · [效果检查边界](issues/IS002-gas.md#附加施加条件与免疫-cue) |
 | 按 Tag 驱散 | `SRemoveEffectWithTags`、`SRemoveEffectFromAscBuffList` | [I006 行为与源码入口](implementations/I006-gas-effect-dispel-tags.md) · [T009 回归](tests/T009-gas-effect-dispel-tags.md) · [原问题](issues/IS002-gas.md#snapshot-dispel) |
 | Cue 与事件 | `CueService`、`CueHelper`、`SEventForwarder`、`EventBridgeService` | [运行管线](designs/D011-gas-runtime.md#运行管线) · [源码](implementations/I001-current-source-entrypoints.md#gas-cues-and-events) · [验证](tests/T005-project-verification.md#gas-checks) · [事件订阅问题](issues/IS002-gas.md#事件订阅与转发不一致) |
 | 配置与代码生成 | `ConfigModel`、`IConfigLoader`、`LubanConfigLoaderGenerator` | [R003 类型映射](requirements/R003-luban-config-loader-helper-methods.md) · [R004 配置创建 ASC](requirements/R004-runtime-asc-creation-from-luban.md) · [桥接设计](designs/D012-luban-integration.md) · [源码](implementations/I001-current-source-entrypoints.md#config) · [验证](tests/T005-project-verification.md#luban-checks) · [默认配置限制](issues/IS002-gas.md#默认配置与编辑辅助) |
@@ -49,16 +76,33 @@
 |---|---|---|
 | 配置与数据包 | `TableModel`、`DataPackRowBinding`、`MemoryDataPackSource`、`ResourcesDataPackSource`、`FileDataPackSource`、`AddressablesDataPackSource` | [R006](requirements/R006-data-pack-config.md) · [D014](designs/D014-data-pack-and-item-storage.md#配置与数据包) · [表运行时](implementations/I008-config-memory-tables.md#nf-组件代码索引) · [Resources](implementations/I009-config-resources-tables.md#nf-组件代码索引) · [File](implementations/I012-config-file-source.md#nf-组件代码索引) · [Addressables](implementations/I014-config-addressables-source.md#nf-组件代码索引) · [正式生成与 Demo](implementations/I011-config-production-onboarding.md#nf-组件代码索引) · [跨领域接入](implementations/I010-config-cross-domain-tables.md#nf-组件代码索引) · [Player 与成本](tests/T016-config-player-probes.md) · [独立审查](implementations/reviews/IR001-config-delivery-review.md) · [全部阶段与证据](plans/P001-data-pack-delivery.md) |
 
-## 规划扩展
+## NF.GAS.Config
 
-以下模块未定位到可交付实现，不列现行用法或交付通过结果。
+`GasTableConfiguration` 将 NF.Config 合并后的表映射为 GAS 启动定义。`GasConfigOnboardingTools` 负责创建、校验和生成官方空表。纯 C# 注册和 Demo 的 Luban 桥接仍可独立使用。
 
-| 范围 | 需求、设计与计划 |
-|---|---|
-| 物品与存储 → 物品实例与容器 | [R007](requirements/R007-item-storage.md) · [拟议接口](designs/D014-data-pack-and-item-storage.md#物品与存储) · [历史审查](designs/reviews/DR001-data-pack-and-item-contracts.md#旧接口审查) |
-| Localization → 查找与回退 | [R009](requirements/R009-localization.md) |
-| LocalizationForConfig → 宽表适配 | [R010](requirements/R010-localization-for-config.md) |
-| 内容包 → 分发与宿主编排 | 正式需求尚未成文，参见[想法列表](brainstorm-index.md)中的内容包讨论。 |
+[官方表映射实现](implementations/gas-config-onboarding-official.md) · [空表与独立宿主验收](tests/gas-config-onboarding-official.md) · [G008 数据包与本地 UPM](guides/G008-config-data-packs.md) · [IS004 分发边界](issues/IS004-development-backlog.md#tooling-and-release)
+
+## 本地化与宽表
+
+| 功能库 | 组件与职责 | 文档 |
+|---|---|---|
+| `NexusFramework.Localization` | `LocalizationCatalog` 按目标、来源和语言查找文本，处理回退、分表重载与撤销；不依赖 Config。 | [R009 查询与性能](requirements/R009-localization.md) |
+| `NexusFramework.LocalizationForConfig` | `WideTableAdapter` 读取合并后的配置宽表，映射语言列并报告孤儿键与覆盖率。 | [R010 宽表适配](requirements/R010-localization-for-config.md) |
+
+## NF.ContentPacks
+
+内容包编排是可选的上层能力。只需要合并配置表时使用 [NF.Config](#nfconfig)；需要统一安排多个包的启停、依赖和资源释放时使用内容包编排器。
+
+| 功能库 | 组件与职责 | 文档 |
+|---|---|---|
+| `NexusFramework.ContentPacks.Sdk` | `ContentManifest`、`ILocalPackHost` 定义清单、依赖和可撤销的宿主操作，不负责运行时调度。 | [B001 契约与编排](brainstorms/B001-content-pack-model.md#契约与编排) |
+| `NexusFramework.ContentPacks` | `LocalPackPlan` 预检依赖与服务冲突；`LocalPackRuntime` 按序挂接、失败回滚、逆序释放；`LocalResourceHost` 管理本地文件资源。 | [候选 R008](brainstorms/B001-content-pack-model.md#候选-r008本地编排与最小-sdk) · [本地资源验收](brainstorms/B001-content-pack-model.md#本地文件资源挂接主树已验) · [交付边界](issues/IS004-development-backlog.md#content-packs) |
+
+## NF.Inventory（独立工作树）
+
+物品实例、堆叠、装备、使用预留与容器快照在 `claude/brave-wilson-990281` 工作树验证，尚未合入主树。NF.Config 提供物品定义，不管理库存实例。
+
+[R007 物品与存储](requirements/R007-item-storage.md) · [D014 设计](designs/D014-data-pack-and-item-storage.md#物品与存储) · [IS004 独立验收与规模实测](issues/IS004-development-backlog.md#inventory) · [历史接口审查](designs/reviews/DR001-data-pack-and-item-contracts.md#旧接口审查)
 
 ## 历史与替代关系
 

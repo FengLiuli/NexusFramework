@@ -132,7 +132,8 @@ namespace NexusFramework.GAS.ECS
             DisposeCuesIfExists<CCueOnDeactivate>(em, ge, c => c.cues, reclaimCues);
             DisposeCuesIfExists<CCueOnAdd>(em, ge, c => c.cues, reclaimCues);
             DisposeCuesIfExists<CCueOnRemove>(em, ge, c => c.cues, reclaimCues);
-            DisposeCuesIfExists<CCueOnTick>(em, ge, c => c.cues, reclaimCues);
+            // 持续 Cue 与效果同寿命；自然结束或驱散也要回收，不能只释放实体列表。
+            DisposeCuesIfExists<CCueOnTick>(em, ge, c => c.cues, reclaimCues: true);
         }
 
         private static void DisposeIfExists<T>(EntityManager em, Entity ge, System.Func<T, NativeArray<int>> selector)

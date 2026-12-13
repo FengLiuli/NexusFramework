@@ -1,0 +1,8 @@
+[
+  {
+    "ID": "core:gas.cue.focus",
+    "is_void": false,
+    "cue_key": "core:cue.focus",
+    "required_tag_id": "core:gas.tag.ready"
+  }
+]

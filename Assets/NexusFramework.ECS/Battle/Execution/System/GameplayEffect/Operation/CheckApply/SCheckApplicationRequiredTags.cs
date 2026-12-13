@@ -5,6 +5,7 @@ using Unity.Entities;
 namespace NexusFramework.GAS.ECS
 {
     [UpdateInGroup(typeof(SGCheckApplyEffect))]
+    [UpdateBefore(typeof(SCheckImmunityTags))]
     [UpdateBefore(typeof(SCheckApplyEnd))]
     [DisableAutoCreation]
     public partial struct SCheckApplicationRequiredTags : ISystem
@@ -13,7 +14,6 @@ namespace NexusFramework.GAS.ECS
         public void OnCreate(ref SystemState state)
         {
             state.RequireForUpdate<CEffectInstance>();
-            state.RequireForUpdate<CApplicationRequiredTags>();
             state.RequireForUpdate<CEffectInUsage>();
             state.RequireForUpdate<WipCheckApplyEffect>();
         }
@@ -31,7 +31,7 @@ namespace NexusFramework.GAS.ECS
                          RefRO<CEffectInstance>,
                          RefRO<WipCheckApplyEffect>,
                          RefRO<CEffectInUsage>
-                     >().WithAll<CApplicationRequiredTags>().WithEntityAccess())
+                     >().WithEntityAccess())
             {
                 if (state.EntityManager.HasComponent<CTriggeredCooldown>(ge) ||
                     Allows(state.EntityManager, ge, inUsage.ValueRO.Target, context, tagMap)) continue;
@@ -43,9 +43,16 @@ namespace NexusFramework.GAS.ECS
         }
 
         internal static bool Allows(EntityManager manager, Entity effect, Entity target,
-            BattleTags.Context context, in SingletonGameplayTagMap legacyMap) =>
-            !manager.HasComponent<CApplicationRequiredTags>(effect) ||
-            BattleTags.EvaluateRequirement(manager, target, manager.GetComponentData<CApplicationRequiredTags>(effect).requirement, context, legacyMap);
+            BattleTags.Context context, in SingletonGameplayTagMap legacyMap)
+        {
+            if (manager.HasComponent<CApplicationRequiredTags>(effect) &&
+                !BattleTags.EvaluateRequirement(manager, target, manager.GetComponentData<CApplicationRequiredTags>(effect).requirement, context, legacyMap))
+                return false;
+
+            if (!manager.HasComponent<CApplicationCondition>(effect)) return true;
+            var requirement = new TagRequirementData { all = manager.GetComponentData<CApplicationCondition>(effect).conditions };
+            return BattleTags.EvaluateRequirement(manager, target, requirement, context, legacyMap);
+        }
 
         [BurstCompile]
         public void OnDestroy(ref SystemState state)

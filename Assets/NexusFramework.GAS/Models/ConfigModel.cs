@@ -92,11 +92,25 @@ namespace NexusFramework.GAS.Models
 
         /// <summary>加载单条 GE 配置</summary>
         public void LoadEffect(Config.IConfigLoader loader, int id, string fullPath)
-            => RegisterEffect(id, loader.ParseGameplayEffect(loader.LoadRaw(fullPath)));
+        {
+            var json = loader.LoadRaw(fullPath);
+            if (string.IsNullOrWhiteSpace(json)) return;
+            var components = loader.ParseGameplayEffect(json);
+            if (components is { Length: > 0 } && !System.Array.Exists(components, item => item == null))
+                RegisterEffect(id, components);
+        }
 
         /// <summary>加载单条 Ability 配置</summary>
         public void LoadAbility(Config.IConfigLoader loader, int id, string fullPath)
-            => RegisterAbility(id, loader.ParseAbility(loader.LoadRaw(fullPath)));
+        {
+            var json = loader.LoadRaw(fullPath);
+            if (string.IsNullOrWhiteSpace(json)) return;
+            var components = loader.ParseAbility(json);
+            if (components == null || components.Length == 0) return;
+            foreach (var component in components)
+                if (component == null || component is ConfAbilityBaseInfo info && info.Code != id) return;
+            RegisterAbility(id, components);
+        }
 
         /// <summary>加载标签层级 JSON → 注册到缓存</summary>
         public void LoadTags(Config.IConfigLoader loader, string fullPath)
@@ -115,8 +129,7 @@ namespace NexusFramework.GAS.Models
             {
                 if (int.TryParse(System.IO.Path.GetFileNameWithoutExtension(file.Name), out int id))
                 {
-                    var json = loader.LoadRaw(file.FullName);
-                    if (json != null) RegisterEffect(id, loader.ParseGameplayEffect(json));
+                    LoadEffect(loader, id, file.FullName);
                 }
             }
         }
@@ -130,8 +143,7 @@ namespace NexusFramework.GAS.Models
             {
                 if (int.TryParse(System.IO.Path.GetFileNameWithoutExtension(file.Name), out int id))
                 {
-                    var json = loader.LoadRaw(file.FullName);
-                    if (json != null) RegisterAbility(id, loader.ParseAbility(json));
+                    LoadAbility(loader, id, file.FullName);
                 }
             }
         }

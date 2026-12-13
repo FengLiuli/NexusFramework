@@ -1,9 +1,13 @@
 # Changelog
 
-最后编辑版本：2.1.2
+最后编辑版本：2.2.0
 
 本文件记录 `com.nexusframework.core` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
+
+## 2.2.0
+
+- 增加分组索引缓冲查询和延迟关闭保护，完善外部宿主域授权。
 
 ## [2.1.2] - 2026-12-09
 

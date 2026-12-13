@@ -17,12 +17,28 @@ public partial class Tables
     public TbGasConfigAttributeSets TbGasConfigAttributeSets {get; }
     public TbGasConfigAttributes TbGasConfigAttributes {get; }
     public TbGasConfigAscs TbGasConfigAscs {get; }
+    public TbGasConfigTags TbGasConfigTags {get; }
+    public TbGasConfigAscTags TbGasConfigAscTags {get; }
+    public TbGasConfigGrants TbGasConfigGrants {get; }
+    public TbGasConfigAbilities TbGasConfigAbilities {get; }
+    public TbGasConfigTimelines TbGasConfigTimelines {get; }
+    public TbGasConfigEffects TbGasConfigEffects {get; }
+    public TbGasConfigCues TbGasConfigCues {get; }
+    public TbGasConfigMmcs TbGasConfigMmcs {get; }
 
     public Tables(System.Func<string, JSONNode> loader)
     {
         TbGasConfigAttributeSets = new TbGasConfigAttributeSets(loader("tbgasconfigattributesets"));
         TbGasConfigAttributes = new TbGasConfigAttributes(loader("tbgasconfigattributes"));
         TbGasConfigAscs = new TbGasConfigAscs(loader("tbgasconfigascs"));
+        TbGasConfigTags = new TbGasConfigTags(loader("tbgasconfigtags"));
+        TbGasConfigAscTags = new TbGasConfigAscTags(loader("tbgasconfigasctags"));
+        TbGasConfigGrants = new TbGasConfigGrants(loader("tbgasconfiggrants"));
+        TbGasConfigAbilities = new TbGasConfigAbilities(loader("tbgasconfigabilities"));
+        TbGasConfigTimelines = new TbGasConfigTimelines(loader("tbgasconfigtimelines"));
+        TbGasConfigEffects = new TbGasConfigEffects(loader("tbgasconfigeffects"));
+        TbGasConfigCues = new TbGasConfigCues(loader("tbgasconfigcues"));
+        TbGasConfigMmcs = new TbGasConfigMmcs(loader("tbgasconfigmmcs"));
         ResolveRef();
     }
     
@@ -31,6 +47,14 @@ public partial class Tables
         TbGasConfigAttributeSets.ResolveRef(this);
         TbGasConfigAttributes.ResolveRef(this);
         TbGasConfigAscs.ResolveRef(this);
+        TbGasConfigTags.ResolveRef(this);
+        TbGasConfigAscTags.ResolveRef(this);
+        TbGasConfigGrants.ResolveRef(this);
+        TbGasConfigAbilities.ResolveRef(this);
+        TbGasConfigTimelines.ResolveRef(this);
+        TbGasConfigEffects.ResolveRef(this);
+        TbGasConfigCues.ResolveRef(this);
+        TbGasConfigMmcs.ResolveRef(this);
     }
 }
 

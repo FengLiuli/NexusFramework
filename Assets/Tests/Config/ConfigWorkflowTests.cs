@@ -46,6 +46,63 @@ namespace NexusFramework.GAS.Tests.Config
             arch.Dispose();
         }
 
+        private sealed class JsonHost : GASArchitecture
+        {
+            protected override void OnInit()
+            {
+                base.OnInit();
+                this.GetModel<ConfigModel>().RegisterTagHierarchy(new TagHierarchyData
+                {
+                    Tags = new[] { new TagNode { Code = 200, Name = "test.json.cooldown" } }
+                });
+            }
+        }
+
+        [Test]
+        public void JsonComponentsApplyMagnitudeAndChargeAbilityWithCooldown()
+        {
+            using var host = new JsonHost();
+            host.Initialize();
+            var model = host.GetModel<ConfigModel>();
+            var loader = new JsonConfigLoader();
+            GasMmcHelper.RegisterMmc("test.json.scale", typeof(MMCScalableFloat), typeof(MmcParaFloatScale));
+            AbilityLogicFactory.Register("test.json.cast", typeof(Runtime.ProductionGASRegressionTests.ImmediateCostLogic));
+            AbilityLogicFactory.RegisterAbilityLogicParam("test.json.cast", typeof(XParamNone));
+            var effect = loader.ParseGameplayEffect(@"{""Modifiers"":[{""AttrSetCode"":1,""AttrCode"":2,
+                ""Operation"":""Add"",""Magnitude"":4,""MMC"":{""Type"":""test.json.scale"",""K"":2,""B"":-1}}]}");
+            var ability = loader.ParseAbility(@"{""Code"":9,""Type"":""test.json.cast"",""Level"":1,
+                ""Cost"":{""Modifiers"":[{""AttrSetCode"":1,""AttrCode"":2,""Operation"":""Minus"",""Magnitude"":5}]},
+                ""Cooldown"":{""DurationFrames"":30,""GrantedTags"":[200]}}");
+            Assert.That(effect, Is.Not.Empty);
+            Assert.That(ability, Is.Not.Empty);
+            model.RegisterEffect(7, effect);
+            model.RegisterAbility(9, ability);
+            const string type = "test:json/actor";
+            Assert.That(host.GetService<ICarrierService>().RegisterType(type), Is.Positive);
+            var attributes = new[] { new BattleAttributeDefinition(2, 20f, 0f, 100f) };
+            Assert.That(host.GetService<BattleRuntime>().RegisterAttributeSet(1, attributes), Is.True);
+            Assert.That(host.TryBeginFrame(), Is.True);
+            var actor = Publish(host.RequestCreateGASCarrier(type));
+            Publish(host.RequestAttributeSet(actor, 1, attributes));
+            Publish(host.RequestApplyEffect(7, actor, actor));
+            Assert.That(host.TryGetAttribute(actor, 1, 2, out var mana), Is.True);
+            Assert.That(mana, Is.EqualTo(27f));
+            Publish(host.RequestGrantAbility(actor, 9));
+            Publish(host.RequestActivateAbility(actor, 9));
+            Assert.That(host.TryGetAttribute(actor, 1, 2, out mana), Is.True);
+            Assert.That(mana, Is.EqualTo(22f));
+            Assert.That(host.GetService<ITagService>().HasExactTag(actor, "test.json.cooldown"), Is.True);
+
+            int Publish(CarrierBatchResult request)
+            {
+                Assert.That(request.State, Is.EqualTo(CarrierBatchState.Queued));
+                host.EndFrame(UnityEngine.Time.fixedDeltaTime);
+                Assert.That(host.TryBeginFrame(), Is.True);
+                Assert.That(request.Receipt.Results[0].Success, Is.True);
+                return request.Receipt.Results[0].CarrierId;
+            }
+        }
+
         /// <summary>后加载的数据覆盖先加载的（Mod 覆盖模式）</summary>
         [Test]
         public void LateRegistered_Data_Overrides_Early()

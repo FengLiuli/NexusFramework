@@ -66,7 +66,7 @@ namespace NexusFramework.GAS.ECS
             if (entityManager.HasComponent<CAbilityActive>(ability))
                 return AbilityActivationResult.FailHasActivated;
 
-            if (!CheckGameplayTagsValidToActivate(entityManager, tagMap, ability))
+            if (!CheckGameplayTagsValidToActivate(entityManager, tagMap, ability, tags))
                 return AbilityActivationResult.FailTagRequirement;
 
             if (!CheckCost(entityManager, ability))
@@ -78,7 +78,7 @@ namespace NexusFramework.GAS.ECS
             return AbilityActivationResult.Success;
         }
 
-        private static bool CheckGameplayTagsValidToActivate(EntityManager entityManager, SingletonGameplayTagMap tagMap, Entity ability)
+        private static bool CheckGameplayTagsValidToActivate(EntityManager entityManager, SingletonGameplayTagMap tagMap, Entity ability, BattleTags.Context tags)
         {
             var owner = entityManager.GetComponentData<CAbilityBaseInfo>(ability).Owner;
 
@@ -86,14 +86,14 @@ namespace NexusFramework.GAS.ECS
             if (entityManager.HasComponent<CAbilityActivationRequiredTags>(ability))
             {
                 var requirement = entityManager.GetComponentData<CAbilityActivationRequiredTags>(ability).requirement;
-                hasAllTags = tagMap.AscEvaluateTagRequirement(entityManager, owner, requirement);
+                hasAllTags = BattleTags.EvaluateRequirement(entityManager, owner, requirement, tags, tagMap);
             }
 
             var notHasAnyTags = true;
             if (entityManager.HasComponent<CAbilityActivationBlockedTags>(ability))
             {
                 var requirement = entityManager.GetComponentData<CAbilityActivationBlockedTags>(ability).requirement;
-                notHasAnyTags = tagMap.AscEvaluateTagRequirement(entityManager, owner, requirement);
+                notHasAnyTags = BattleTags.EvaluateRequirement(entityManager, owner, requirement, tags, tagMap);
             }
 
             var notBlockedByOtherAbility = true;

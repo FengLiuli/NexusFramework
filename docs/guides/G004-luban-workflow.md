@@ -61,7 +61,7 @@ dotnet Tools/Luban/Luban.dll -t client -c cs-simple-json -d json \
 
 预期 `code/Tables.cs` 与 `json/exgas_tbasc.json`、`json/exgas_tbability.json` 等同时存在。检查目标组、JSON 文件名和行数据，再将**同一轮**产物导入宿主。不替换工程中另一套同名 `cfg.*` 或为生成文件另起第二份程序集；若项目确实有多套表，先解决顶层模块与桥接方案，不复制默认生成器当作通用多 schema 适配器。
 
-**仓库中的路径不能混用。** [已提交的 Demo JSON](../../Assets/Demo/DataGenerated/Luban/Json/GAS)在 `Assets/Demo/DataGenerated/Luban/Json/GAS`，[gen.bat](../../Assets/Demo/Table/gen.bat)默认写 `Assets/Demo/TableData`，而 [GASSetting.asset](../../Assets/Settings/GASSetting.asset)的 `TableOutputPath` 是 `Assets/DataGenerated/Luban/Json/GAS`，`ConfigProjectPath` 还是占位值。优先直接调用 CLI：Demo `.bat` 末尾有 `pause`，`NF.GAS > 导出 Luban JSON 表` 会同步等待脚本，不能拿它做无人值守批处理。
+**隔离导出优先用上述 CLI。** Windows [gen.bat](../../Assets/Demo/Table/gen.bat) 已移除 `pause`，默认写[已提交的 Demo JSON 目录](../../Assets/Demo/DataGenerated/Luban/Json/GAS)和 `Assets/Demo/Emberheart/GAS/TableClass`。要隔离两类产物，必须同时传入 JSON、C# 两个专用输出目录；只传第一个仍会写入工程表类。仅在退出码为 0 时继续生成桥接。[GASSetting.asset](../../Assets/Settings/GASSetting.asset) 与 Demo 默认路径一致；`NF.GAS > 导出 Luban JSON 表` 在后台等待，看到退出码 0 并完成表类编译后再生成桥接，旧项目请核对自定义路径，见 [IS003](../issues/IS003-luban.md#导出路径与编辑器等待)。
 
 ## 生成 Unity 桥接
 

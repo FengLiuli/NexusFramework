@@ -43,7 +43,7 @@ namespace NexusFramework.GAS.Editor
 
             if (GUILayout.Button("导出 Luban JSON 表", GUILayout.Height(30)))
             {
-                _setting.RunGenBat();
+                _setting.RunFromEditor();
             }
 
             EditorGUILayout.Space(5);

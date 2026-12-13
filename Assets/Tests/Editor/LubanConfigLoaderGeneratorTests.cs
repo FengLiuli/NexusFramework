@@ -8,10 +8,70 @@ using UnityEngine;
 
 namespace NexusFramework.GAS.Tests.Editor
 {
+    using ECS = global::NexusFramework.GAS.ECS;
+
     [TestFixture]
     public class LubanConfigLoaderGeneratorTests
     {
         private const string GeneratedFilePath = "Assets/Demo/Emberheart/GAS/Generated/LubanConfigLoader.cs";
+
+        private static ECS.XParam ReadParameter(string methodName, object row)
+        {
+            var method = typeof(LubanConfigLoader).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.That(method, Is.Not.Null);
+            return (ECS.XParam)method.Invoke(new LubanConfigLoader(), new[] { row });
+        }
+
+        [Test]
+        public void GeneratedMmcBridgeExecutesConfiguredScaleAndOffset()
+        {
+            var row = new cfg.MMCScalableFloat(Luban.SimpleJSON.JSON.Parse("{\"Param\":{\"K\":2.5,\"B\":-3}}"));
+            var name = row.GetType().Name;
+            var previousType = ECS.GasMmcHelper.GetMmcType(name);
+            var previousParam = ECS.GasMmcHelper.GetMmcParamType(name);
+            try
+            {
+                ECS.GasMmcHelper.RegisterMmc(name, typeof(ECS.MMCScalableFloat), typeof(ECS.MmcParaFloatScale));
+                var config = new ECS.MMCConfig
+                {
+                    MmcType = ECS.GasMmcHelper.GetMmcType(name),
+                    MmcParameter = ReadParameter("CreateMmcParam", row)
+                };
+                Assert.That(config.CreateMmc().CalculateMagnitude(default, 8f), Is.EqualTo(17f));
+            }
+            finally { ECS.GasMmcHelper.RegisterMmc(name, previousType, previousParam); }
+        }
+
+        [Test]
+        public void GeneratedTaskBridgeExecutesNestedStringAndRejectsWrongShape()
+        {
+            var row = new cfg.TaskDebug(Luban.SimpleJSON.JSON.Parse("{\"Param\":{\"Value\":\"task-probe\"}}"));
+            var name = row.GetType().Name;
+            var previous = ECS.AbilityLogicFactory.GetAbilityTaskParamType(name);
+            try
+            {
+                ECS.AbilityLogicFactory.RegisterAbilityTaskParam(name, typeof(ECS.XParamString));
+                var task = new ECS.TaskDebug(null);
+                task.InitParameters(ReadParameter("CreateAbilityTaskParam", row));
+                UnityEngine.TestTools.LogAssert.Expect(LogType.Log, new System.Text.RegularExpressions.Regex("7: task-probe$"));
+                task.Begin(7);
+                ECS.AbilityLogicFactory.RegisterAbilityTaskParam(name, typeof(ECS.XParamEffectIDs));
+                UnityEngine.TestTools.LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("XParamFiller.*IDs"));
+                Assert.That(ReadParameter("CreateAbilityTaskParam", row), Is.Null);
+            }
+            finally { ECS.AbilityLogicFactory.RegisterAbilityTaskParam(name, previous); }
+        }
+
+        [Test]
+        public void GeneratedCueBridgePlaysNestedMessage()
+        {
+            var row = new cfg.CueLog(Luban.SimpleJSON.JSON.Parse("{\"Param\":{\"Value\":\"cue-probe\"}}"));
+            ECS.CueHelper.RegisterCue<ECS.CueLog>(nameof(ECS.CueLog), typeof(ECS.XParamString));
+            var cue = new ECS.CueLog();
+            cue.InitParameters(ReadParameter("CreateCueParam", row));
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Log, new System.Text.RegularExpressions.Regex("Msg:cue-probe$"));
+            cue.OnPreview(null, 1, 0, 2);
+        }
 
         [Test]
         public void GeneratedAbilityBridgeReadsNestedEffectIds()

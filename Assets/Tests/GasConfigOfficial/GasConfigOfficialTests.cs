@@ -7,6 +7,7 @@ using NexusFramework.DataCarrier;
 using NexusFramework.GAS;
 using NexusFramework.GAS.ConfigOnboarding;
 using NexusFramework.GAS.Editor;
+using NexusFramework.GAS.ECS;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -23,16 +24,22 @@ namespace NexusFramework.GasConfigOfficial.Tests
             var root = TemporaryRoot();
             try
             {
-                Assert.That(GasConfigOnboardingTools.CreateEmptyTables(root), Is.EqualTo((10, 0)));
+                Assert.That(GasConfigOnboardingTools.CreateEmptyTables(root), Is.EqualTo((26, 0)));
                 var manifest = Path.Combine(root, "config-pack.json");
+                var schema = Path.Combine(root, "Tables.xml");
                 var workbook = Path.Combine(root, "Data", "ascs.xlsx");
+                var ability = Path.Combine(root, "Data", "abilities.xlsx");
                 File.WriteAllText(manifest, "custom manifest bytes");
+                File.WriteAllText(schema, "custom schema");
+                File.WriteAllText(ability, "custom ability");
                 var savedWorkbook = File.ReadAllBytes(workbook);
-                File.Delete(Path.Combine(root, "Overlay", "attributes.xlsx"));
-                Assert.That(GasConfigOnboardingTools.CreateEmptyTables(root), Is.EqualTo((1, 9)));
+                File.Delete(Path.Combine(root, "Overlay", "effects.xlsx"));
+                Assert.That(GasConfigOnboardingTools.CreateEmptyTables(root), Is.EqualTo((1, 25)));
                 Assert.That(File.ReadAllText(manifest), Is.EqualTo("custom manifest bytes"));
+                Assert.That(File.ReadAllText(schema), Is.EqualTo("custom schema"));
+                Assert.That(File.ReadAllText(ability), Is.EqualTo("custom ability"));
                 Assert.That(File.ReadAllBytes(workbook), Is.EqualTo(savedWorkbook));
-                Assert.That(GasConfigOnboardingTools.CreateEmptyTables(root), Is.EqualTo((0, 10)));
+                Assert.That(GasConfigOnboardingTools.CreateEmptyTables(root), Is.EqualTo((0, 26)));
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         }
@@ -53,7 +60,7 @@ namespace NexusFramework.GasConfigOfficial.Tests
                 GasConfigOnboardingTools.Generate(project, manifest, output);
                 GasConfigOnboardingTools.Generate(project, manifest, output, check: true);
                 var files = Directory.GetFiles(Path.Combine(output, "Resources", "DataPacks"), "*.json", SearchOption.AllDirectories);
-                Assert.That(files, Has.Length.EqualTo(6));
+                Assert.That(files, Has.Length.EqualTo(22));
                 foreach (var file in files) Assert.That(File.ReadAllText(file).Trim(), Is.EqualTo("[]"));
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
@@ -105,6 +112,123 @@ namespace NexusFramework.GasConfigOfficial.Tests
             Assert.That(mana, Is.EqualTo(64f));
         }
 
+        public sealed class FocusCue : GameplayCueBase
+        {
+            public static int Activations;
+            public override void InitParameters(XParam parameter) { }
+            public override void OnActivate(float time) => Activations++;
+        }
+
+        [TestCase(false, 53f)]
+        [TestCase(true, 48f)]
+        public void MergedGrantRunsTimelineEffectAndCue(bool overlay, float expectedMana)
+        {
+            GasTableConfiguration snapshot;
+            using (var config = new ConfigHost())
+            {
+                config.Initialize();
+                var tables = config.GetModel<TableModel>();
+                RequireTables(ConfigPackRegistration.Register(tables), DataPackTableStatus.Created);
+                if (overlay) RequireTables(tables.RegisterDataPack(Overlay()), DataPackTableStatus.Merged);
+                snapshot = MapCombat(tables);
+            }
+
+            using var host = new GasHost(snapshot);
+            host.Initialize();
+            Assert.That(snapshot.TryGetAscId(Scout, out var asc), Is.True);
+            Assert.That(snapshot.TryGetAbilityId("core:gas.ability.focus", out var ability), Is.True);
+            Assert.That(host.GetService<ICarrierService>().RegisterType(ActorType), Is.Positive);
+            Assert.That(host.TryBeginFrame(), Is.True);
+            var create = host.RequestCreateGASCarrier(ActorType, asc);
+            Assert.That(create.State, Is.EqualTo(CarrierBatchState.Queued));
+            Advance();
+            var actor = create.Receipt.Results[0].CarrierId;
+            Assert.That(host.GetService<ITagService>().HasExactTag(actor, "gas.state.ready"), Is.True);
+            FocusCue.Activations = 0;
+            var activated = new List<GAS.Events.GASAbilityActivatedEvent>();
+            host.RegisterEvent<GAS.Events.GASAbilityActivatedEvent>(activated.Add);
+            var activate = host.RequestActivateAbility(actor, ability);
+            Assert.That(activate.State, Is.EqualTo(CarrierBatchState.Queued));
+            Advance();
+            Assert.That(activate.Receipt.Results[0].Status, Is.EqualTo(CarrierOperationStatus.Succeeded));
+            Assert.That(activated, Has.Count.EqualTo(1));
+            Assert.That((activated[0].CarrierId, activated[0].AbilityCode, activated[0].Success), Is.EqualTo((actor, ability, true)));
+            Advance();
+            Assert.That(host.TryGetAttribute(actor, 21, 32, out var before), Is.True);
+            Assert.That(before, Is.EqualTo(64f));
+            Assert.That(FocusCue.Activations, Is.Zero);
+            Advance();
+            Assert.That(host.TryGetAttribute(actor, 21, 32, out var after), Is.True);
+            Assert.That(after, Is.EqualTo(expectedMana));
+            Assert.That(FocusCue.Activations, Is.EqualTo(1));
+
+            void Advance()
+            {
+                host.EndFrame(0.125f);
+                Assert.That(host.TryBeginFrame(), Is.True);
+            }
+        }
+
+        [Test]
+        public void VoidedInitialTagBlocksGrantedAbility()
+        {
+            GasTableConfiguration snapshot;
+            using (var config = new ConfigHost())
+            {
+                config.Initialize();
+                var tables = config.GetModel<TableModel>();
+                RequireTables(ConfigPackRegistration.Register(tables), DataPackTableStatus.Created);
+                // 只废除初始 Tag 关联，保留技能、授予关系和激活要求。
+                var withoutTag = new DataPackEntry(new DataPackId("com.example.broken"), 20,
+                    new DataPackTableDeclaration(GasTableConfiguration.AscTagTable));
+                Assert.That(tables.RegisterDataPack(withoutTag).Tables[0].Status, Is.EqualTo(DataPackTableStatus.Merged));
+                snapshot = MapCombat(tables);
+            }
+
+            using var host = new GasHost(snapshot);
+            host.Initialize();
+            Assert.That(snapshot.TryGetAscId(Scout, out var asc), Is.True);
+            Assert.That(snapshot.TryGetAbilityId("core:gas.ability.focus", out var ability), Is.True);
+            Assert.That(host.GetModel<GAS.Models.ConfigModel>().GetAscConfig(asc).Value.AbilityIds, Does.Contain(ability));
+            Assert.That(host.GetService<ICarrierService>().RegisterType(ActorType), Is.Positive);
+            Assert.That(host.TryBeginFrame(), Is.True);
+            var create = host.RequestCreateGASCarrier(ActorType, asc);
+            Assert.That(create.State, Is.EqualTo(CarrierBatchState.Queued));
+            host.EndFrame(0.125f);
+            Assert.That(host.TryBeginFrame(), Is.True);
+            var actor = create.Receipt.Results[0].CarrierId;
+            Assert.That(host.GetService<ITagService>().HasExactTag(actor, "gas.state.ready"), Is.False);
+            FocusCue.Activations = 0;
+            var activated = new List<GAS.Events.GASAbilityActivatedEvent>();
+            host.RegisterEvent<GAS.Events.GASAbilityActivatedEvent>(activated.Add);
+            var activate = host.RequestActivateAbility(actor, ability);
+            Assert.That(activate.State, Is.EqualTo(CarrierBatchState.Queued));
+            for (var frame = 0; frame < 4; frame++)
+            {
+                host.EndFrame(0.125f);
+                Assert.That(host.TryBeginFrame(), Is.True);
+            }
+            Assert.That(activate.Receipt.Results[0].Status, Is.EqualTo(CarrierOperationStatus.Succeeded));
+            Assert.That(activated, Is.Empty);
+            Assert.That(host.TryGetAttribute(actor, 21, 32, out var mana), Is.True);
+            Assert.That(mana, Is.EqualTo(64f));
+            Assert.That(FocusCue.Activations, Is.Zero);
+        }
+
+        [Test]
+        public void MissingGrantedAbilityFromExcelReportsMergedRow()
+        {
+            using var config = new ConfigHost();
+            config.Initialize();
+            var tables = config.GetModel<TableModel>();
+            RequireTables(ConfigPackRegistration.Register(tables), DataPackTableStatus.Created);
+            var broken = new DataPackEntry(new DataPackId("com.example.broken"), 20,
+                new DataPackTableDeclaration(GasTableConfiguration.GrantTable));
+            Assert.That(tables.RegisterDataPack(broken).Tables[0].Status, Is.EqualTo(DataPackTableStatus.Merged));
+            AssertBadReference(tables, DataPackDiagnosticCode.RowNotFound, GasTableConfiguration.GrantTable,
+                "core:gas.grant.focus", "core:gas.ability.missing", "ability_id", GasTableConfiguration.AbilityTable);
+        }
+
         [Test]
         public void MissingReferenceFromExcelReportsMergedRow()
         {
@@ -136,9 +260,10 @@ namespace NexusFramework.GasConfigOfficial.Tests
             AssertBadReference(tables, DataPackDiagnosticCode.RowVoided, GasTableConfiguration.AttributeTable, "core:gas.attr.hp", "core:gas.set.vitals");
         }
 
-        private static void AssertBadReference(TableModel tables, DataPackDiagnosticCode code, string table, string row, string target)
+        private static void AssertBadReference(TableModel tables, DataPackDiagnosticCode code, string table, string row, string target,
+            string column = GasTableConfiguration.SetColumn, string targetTable = GasTableConfiguration.SetTable)
         {
-            var error = Assert.Throws<InvalidOperationException>(() => Map(tables));
+            var error = Assert.Throws<InvalidOperationException>(() => MapCombat(tables));
             Assert.That(error.Message, Does.Contain($"{table}[{row}]").And.Contain(target));
             var diagnostics = new List<DataPackDiagnostic>();
             tables.CopyDiagnosticsTo(diagnostics);
@@ -147,21 +272,40 @@ namespace NexusFramework.GasConfigOfficial.Tests
             Assert.That(diagnostic.Code, Is.EqualTo(code));
             Assert.That(diagnostic.SourceTableName, Is.EqualTo(table));
             Assert.That(diagnostic.SourceRowKey, Is.EqualTo(row));
-            Assert.That(diagnostic.Column, Is.EqualTo(GasTableConfiguration.SetColumn));
-            Assert.That(diagnostic.TableName, Is.EqualTo(GasTableConfiguration.SetTable));
+            Assert.That(diagnostic.Column, Is.EqualTo(column));
+            Assert.That(diagnostic.TableName, Is.EqualTo(targetTable));
             Assert.That(diagnostic.RowKey, Is.EqualTo(target));
         }
 
         private static void RequireTables(DataPackRegisterResult result, DataPackTableStatus status)
         {
             Assert.That(result.Accepted, Is.True, result.Diagnostic?.Message);
-            Assert.That(result.Tables, Has.Count.EqualTo(3));
+            Assert.That(result.Tables, Has.Count.EqualTo(11));
             foreach (var table in result.Tables) Assert.That(table.Status, Is.EqualTo(status), table.Diagnostic?.Message);
         }
 
         private static DataPackEntry Overlay() => new(new DataPackId("com.example.gas"), 10,
             new DataPackTableDeclaration(GasTableConfiguration.SetTable), new DataPackTableDeclaration(GasTableConfiguration.AttributeTable),
-            new DataPackTableDeclaration(GasTableConfiguration.AscTable));
+            new DataPackTableDeclaration(GasTableConfiguration.AscTable), new DataPackTableDeclaration(GasTableConfiguration.TagTable),
+            new DataPackTableDeclaration(GasTableConfiguration.AscTagTable), new DataPackTableDeclaration(GasTableConfiguration.GrantTable),
+            new DataPackTableDeclaration(GasTableConfiguration.AbilityTable), new DataPackTableDeclaration(GasTableConfiguration.TimelineTable),
+            new DataPackTableDeclaration(GasTableConfiguration.EffectTable), new DataPackTableDeclaration(GasTableConfiguration.CueTable),
+            new DataPackTableDeclaration(GasTableConfiguration.MmcTable));
+
+        private static GasTableConfiguration MapCombat(TableModel tables) => GasTableConfiguration.ReadCombat<
+            AttributeSetRow, AttributeRow, AscRow, TagRow, AscTagRow, GrantRow, AbilityRow, TimelineRow, EffectRow, CueRow, MmcRow>(tables,
+            row => (row.ID, row.SetCode),
+            row => (row.ID, row.AttributeSetId, row.AttributeCode, row.InitialValue),
+            row => (row.ID, row.AttributeSetId, row.Level),
+            row => (row.ID, row.Name),
+            row => (row.ID, row.AscId, row.TagId),
+            row => (row.ID, row.AscId, row.AbilityId),
+            row => (row.ID, row.TimelineId, row.RequiredTagId),
+            row => (row.ID, row.DurationFrames, row.TriggerFrame, row.EffectId),
+            row => (row.ID, row.AttributeId, row.Operation, row.Magnitude, row.MmcId, row.CueId),
+            row => (row.ID, row.CueKey, row.RequiredTagId),
+            row => (row.ID, row.Scale, row.Offset),
+            new Dictionary<string, Type> { ["core:cue.focus"] = typeof(FocusCue) });
 
         private static GasTableConfiguration Map(TableModel tables) => GasTableConfiguration.Read<AttributeSetRow, AttributeRow, AscRow>(tables,
             row => (row.ID, row.SetCode),
@@ -183,6 +327,7 @@ namespace NexusFramework.GasConfigOfficial.Tests
         private sealed class GasHost : GASArchitecture
         {
             private readonly GasTableConfiguration mSnapshot;
+            protected override float BattleFixedStep => 0.125f;
             internal GasHost(GasTableConfiguration snapshot) => mSnapshot = snapshot;
             protected override void OnInit()
             {

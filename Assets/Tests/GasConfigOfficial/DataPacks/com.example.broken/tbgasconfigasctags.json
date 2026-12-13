@@ -1,0 +1,8 @@
+[
+  {
+    "ID": "core:gas.asc_tag.ready",
+    "is_void": true,
+    "asc_id": "core:gas.asc.scout",
+    "tag_id": "core:gas.tag.ready"
+  }
+]

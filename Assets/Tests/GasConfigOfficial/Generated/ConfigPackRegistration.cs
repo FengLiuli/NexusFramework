@@ -4,6 +4,13 @@ namespace gasconfig
     internal static class ConfigPackRegistration
     {
         private static readonly global::NexusFramework.Config.DataPackEntry sPack0 = new(new global::NexusFramework.Config.DataPackId("core"), 0,
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigabilities", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
+            {
+                    new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
+                    new global::NexusFramework.Config.DataPackColumn("timeline_id", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("required_tag_id", global::NexusFramework.Config.DataPackColumnType.String)
+            }, global::gasconfig.AbilityRow.DeserializeAbilityRow)),
             new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigascs", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
             {
                     new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
@@ -11,6 +18,13 @@ namespace gasconfig
                     new global::NexusFramework.Config.DataPackColumn("level", global::NexusFramework.Config.DataPackColumnType.Int32),
                     new global::NexusFramework.Config.DataPackColumn("attribute_set_id", global::NexusFramework.Config.DataPackColumnType.String)
             }, global::gasconfig.AscRow.DeserializeAscRow)),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigasctags", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
+            {
+                    new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
+                    new global::NexusFramework.Config.DataPackColumn("asc_id", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("tag_id", global::NexusFramework.Config.DataPackColumnType.String)
+            }, global::gasconfig.AscTagRow.DeserializeAscTagRow)),
             new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigattributes", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
             {
                     new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
@@ -24,15 +38,76 @@ namespace gasconfig
                     new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
                     new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
                     new global::NexusFramework.Config.DataPackColumn("set_code", global::NexusFramework.Config.DataPackColumnType.Int32)
-            }, global::gasconfig.AttributeSetRow.DeserializeAttributeSetRow)));
+            }, global::gasconfig.AttributeSetRow.DeserializeAttributeSetRow)),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigcues", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
+            {
+                    new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
+                    new global::NexusFramework.Config.DataPackColumn("cue_key", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("required_tag_id", global::NexusFramework.Config.DataPackColumnType.String)
+            }, global::gasconfig.CueRow.DeserializeCueRow)),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigeffects", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
+            {
+                    new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
+                    new global::NexusFramework.Config.DataPackColumn("attribute_id", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("operation", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("magnitude", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("mmc_id", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("cue_id", global::NexusFramework.Config.DataPackColumnType.String)
+            }, global::gasconfig.EffectRow.DeserializeEffectRow)),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfiggrants", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
+            {
+                    new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
+                    new global::NexusFramework.Config.DataPackColumn("asc_id", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("ability_id", global::NexusFramework.Config.DataPackColumnType.String)
+            }, global::gasconfig.GrantRow.DeserializeGrantRow)),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigmmcs", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
+            {
+                    new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
+                    new global::NexusFramework.Config.DataPackColumn("scale", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("offset", global::NexusFramework.Config.DataPackColumnType.String)
+            }, global::gasconfig.MmcRow.DeserializeMmcRow)),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigtags", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
+            {
+                    new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
+                    new global::NexusFramework.Config.DataPackColumn("name", global::NexusFramework.Config.DataPackColumnType.String)
+            }, global::gasconfig.TagRow.DeserializeTagRow)),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigtimelines", global::NexusFramework.Config.DataPackRowBinding.Create(new[]
+            {
+                    new global::NexusFramework.Config.DataPackColumn("ID", global::NexusFramework.Config.DataPackColumnType.String),
+                    new global::NexusFramework.Config.DataPackColumn("is_void", global::NexusFramework.Config.DataPackColumnType.Boolean),
+                    new global::NexusFramework.Config.DataPackColumn("duration_frames", global::NexusFramework.Config.DataPackColumnType.Int32),
+                    new global::NexusFramework.Config.DataPackColumn("trigger_frame", global::NexusFramework.Config.DataPackColumnType.Int32),
+                    new global::NexusFramework.Config.DataPackColumn("effect_id", global::NexusFramework.Config.DataPackColumnType.String)
+            }, global::gasconfig.TimelineRow.DeserializeTimelineRow)));
         private static readonly global::NexusFramework.Config.DataPackEntry sPack1 = new(new global::NexusFramework.Config.DataPackId("com.example.gas"), 10,
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigabilities"),
             new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigascs"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigasctags"),
             new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigattributes"),
-            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigattributesets"));
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigattributesets"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigcues"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigeffects"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfiggrants"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigmmcs"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigtags"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigtimelines"));
         private static readonly global::NexusFramework.Config.DataPackEntry sPack2 = new(new global::NexusFramework.Config.DataPackId("com.example.broken"), 20,
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigabilities"),
             new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigascs"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigasctags"),
             new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigattributes"),
-            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigattributesets"));
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigattributesets"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigcues"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigeffects"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfiggrants"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigmmcs"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigtags"),
+            new global::NexusFramework.Config.DataPackTableDeclaration("tbgasconfigtimelines"));
 
         internal static global::NexusFramework.Config.DataPackRegisterResult Register(global::NexusFramework.Config.TableModel model, global::NexusFramework.Config.IDataPackDataSource source = null) =>
             model.RegisterDataPack(sPack0, source);

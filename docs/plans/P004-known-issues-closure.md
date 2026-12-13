@@ -1,6 +1,23 @@
 # P004 GAS、Core、ECS、Config 已知问题清零
 
-更新：2026-12-12。由 [T023](../tests/T023-is004-gas-config-integration.md) 的 `a2cbd4e` 推进到本地合并提交 `f70b89b`，见 [T024](../tests/T024-p004-integration.md)。Demo 重复施法补丁另在合并后工作区验证。本计划接续 [P003](P003-is004-next-delivery.md)，覆盖 [IS001](../issues/IS001-core.md)、[IS002](../issues/IS002-gas.md)、[IS003](../issues/IS003-luban.md) 与 [IS004](../issues/IS004-development-backlog.md) 中归属于四模块的缺陷、兼容缺口和交付验收。Inventory 正式首切单独交付，仅其容器恢复链路是 ECS F 读档取证依赖；本地化与内容包编排是另外的产品范围，不用它们拖住本计划的四模块缺陷签收。
+更新：2026-12-13。由 [T023](../tests/T023-is004-gas-config-integration.md) 的 `a2cbd4e` 推进到本地合并提交 `f70b89b`，见 [T024](../tests/T024-p004-integration.md)。Demo 重复施法补丁另在合并后工作区验证。本计划接续 [P003](P003-is004-next-delivery.md)，覆盖 [IS001](../issues/IS001-core.md)、[IS002](../issues/IS002-gas.md)、[IS003](../issues/IS003-luban.md) 与 [IS004](../issues/IS004-development-backlog.md) 中归属于四模块的缺陷、兼容缺口和交付验收。Inventory 正式首切单独交付，仅其容器恢复链路是 ECS F 读档取证依赖；本地化与内容包编排是另外的产品范围，不用它们拖住本计划的四模块缺陷签收。
+
+## IS004 全范围续作计划
+
+以 `f52c54c` 加保留的工作区改动为起点，按 [IS004](../issues/IS004-development-backlog.md) 逐行验收。P004 仍只统计四模块；产品扩展与分发独立记账。下表是验收目标，不代表已完成。
+
+| 工作线 | 交付内容 | 验收及依赖 |
+|---|---|---|
+| GAS 官方配置 | 对照 R004 与 Demo，复用正式表、生成器和官方适配入口 | 真实有效行、缺引用、旧 C# 路径、配置变更后的技能行为；区分通用表和 Demo 专用逻辑 |
+| GAS 运行时 | 示例、参数映射、事件绑定、效果及授予玩法 | 正反例、时点、回收、重复施法；历史发布版与工作区分开，未裁决增强不改变默认行为 |
+| ECS | D/E 回归，F 三种负载、G 持久引用 | F 由独立树测量；G 新档重建、重排、缺引用与版本拒绝，不默认保存战斗过程 |
+| Core / Config | R012 迁移与 D017 外部协调，干净宿主组合 | 独立宿主编译或运行、保留仍有用户的旧接口；源码与 UPM 不互相替代 |
+| Inventory | R007 装备、使用、状态、索引与批量快照 | 仅 `refs/heads/claude/brave-wilson-990281`；验证通知、失败不变、读档和有无库存的战斗对照，不合入 |
+| 本地化 | R009 语言链与 R010 宽表适配 | 核心不依赖 Config；整来源替换与独立分表分开验证，重载冲突拒绝时保留原数据 |
+| 内容包 | B001 本地清单、依赖、服务、资源及数据/文本挂接 | 依赖先行、失败回滚、反序释放、可脱离编排器使用；SDK 发版不等于运行时代码 |
+| 工具与交付 | R005 隔离生成、真实错误、schema 对照 | 按本机与第二台机器分别记录；不改用户配置、不对外发布 |
+
+各工作线先记录接口、失败边界与实现，再验收。主项目只由协调侧启动 Unity；新增程序集必须在 XML 中实际发现，显式测试另跑。结果按工作区、宿主、输入规模和退出状态登记，失败重跑不累加。最后对照本表更新 IS004 及模块记录。
 
 ## 批次与验收门槛
 
@@ -12,18 +29,34 @@
 | 1 · GAS 历史运行时与 Demo | Timer/World 初始化、ASC 级联、事件桥/绑定、Demo 数值 | 已交原 GAS 会话只读对账。按发布基线与当前生产路径各自判断；D 现有红绿证据不能代替旧发布版结论。测试要能观测缺失/逆序诊断、清理后的索引与请求、事件订阅与退订，以及固定输入下的 HP/MP、目标、时点和数值。先定位，不同时重写 Demo 与运行时。 |
 | 1 · Core 与 Config 兼容 | R012 共同读写引用边界与公开 API 完整性；D017 外部协调宿主、旧接口退役；Config 干净宿主 | R012 已回填 6 项已验证、3 项部分验证。默认托管 Core 的引用隔离、可控帧及 MMC [专项 46/46](../tests/core-r012-reference-isolation.md)；仍需核对其他引用边界和公开 API 迁移清单；Config 会话已开始对照默认、自定义与非 `Architecture` 宿主。先验证初始化、整包重入/异常/关闭及 Core-only/Core+ECS/Config 依赖组合，再决定是否退役旧接口。源码交付通过不等于 UPM 可安装。 |
 | 2 · GAS 内容与生成工具 | IS002 默认配置/编辑辅助、附加施加条件与免疫 Cue；IS003 旧导出路径/等待、示例缺运行时逻辑、嵌套 `Param` 解包 | 用真实输入复现：无人值守生成需退出并输出到约定目录；示例验证实际技能行为；生成桥接验证嵌套字段完整映射，无法填充要可定位。复用正式生成链，区分应修的兼容路径与产品增强；免疫 Cue 和新条件的可观察语义在开发前单独确认。 |
-| 2 · Config 分发 | Config 与 GAS 可选适配包、模板路径，以及 IS003 MCP/Skill 和 R005 跨机器验收 | 先确认团队交付物、版本与 Editor 支持矩阵；再验证干净宿主、旧项目迁移、项目路径与用户路径隔离、真实错误输入、schema 和生成对照。既有 IL2CPP 取消项不恢复；外部分发和发布须单独授权。 |
+| 2 · Config 分发 | Config 与 GAS 联装、GAS 包内可选适配程序集及模板路径，以及 IS003 MCP/Skill 和 R005 跨机器验收 | 先确认团队交付物、版本与 Editor 支持矩阵；再验证干净宿主、旧项目迁移、项目路径与用户路径隔离、真实错误输入、schema 和生成对照。既有 IL2CPP 取消项不恢复；外部分发和发布须单独授权。 |
 | 3 · ECS D/E 剩余与 F/G | 持续 Cue、效果授予技能与剩余玩法矩阵；规模与持久引用 | 按 R013 补 D/E 的缺口，真实表链由表格首切供证据。F 先量常驻与单项，混合负载等 E，批量读档等容器恢复；记录硬件、内存、延迟和预算，50 万不是实测容量。G 先定稳定引用与新档范围，再验证恢复、坏档拒绝与旧档边界；默认不承诺保存战斗过程。 |
 
 ## 复核结果与下一批入口
 
-以 `f70b89b` 为当前集成基线；以下区分源码对账、独立工作树验收和集成联验。
+**2026-12-13 主树集中验收。** [T025](../tests/T025-p004-binding-cue-bridge.md)：全量 764/765，唯一失败为 JSON 工作流测试宿主未预注册属性集。修复后 ConfigWorkflow 4/4，Explicit 单跑 1/1。按完整名取最后一次结果，**766/766**，不是修复后整轮重跑。证据 `Logs/T025-1213-{final,workflow,explicit}.xml`、`Logs/T025-1213-verified.log`。
+
+- 主树子集：ConfigLoader 9/9（含运行时 Cue/MMC 及单文件、目录重载），GasChoice 6/6，生产 GAS 53/53（含附加条件 6），Demo 7/7；[外部 ECS 宿主](../designs/D017-architecture-deferred-shutdown.md) 3/3，旧宿主帧回调也通过；[内容包](../brainstorms/B001-content-pack-model.md) 14/14，本地化目录 6/6（77.13 ns/次）。PersistentAllocation 16/16（ECS 6、GAS 10）只证明所测断言，不能排除退出清理阶段泄漏。
+- 库存仅在 `refs/heads/claude/brave-wilson-990281`：同质拆并、单件预留确认，保留旧 `Use`；`Logs/is004-reservation.xml` 89/89，进程退出码 0，未合入。
+- [六包迁移后主树专项](../tests/T025-p004-binding-cue-bridge.md#2026-12-13-六包收拢后主树专项)：发现 769 项，新增 `CopyTo` 3 项，无旧项缺失；选跑 346/346，不是全量复跑。源码模式下两个 Config 适配程序集的 Bee 编译参数均含 `NF_CONFIG_AVAILABLE`。
+- [D013 安装入口](../designs/D013-package-release.md#工作区本地安装)：GAS.Config 随 GAS 交付，联装 Config 后启用，无须另装适配包。All 仅聚合六包；本机 `AllCache` 引用独立树库存完成联装探针，退出 0，不代表已合入或发布。
+- [G008 本地 UPM](../guides/G008-config-data-packs.md#本地-upm-安装未发布)：GAS 单装 1/1、Config 单装 48/48，分别于 360.25、360.09 秒超时。联装常规 19 通过、Explicit 1/1，两次退出 0；整批未签收。未覆盖本轮 Addressables 安装正例或跨机器安装。
+
+2026-12-12 主树历史对照：`f52c54c` 加未提交改动，Unity 2022.3.62f2c1 EditMode `Logs/is004-final-all.xml` 共 726 项，725 通过、0 失败、1 显式跳过；唯一跳过的 `EditorToolsValidateAndGenerateEmptyProject` 在 `Logs/is004-final-explicit.xml` 单跑 1/1。包含真实表移动、官方合并授予、本地化和内容包；[R009](../requirements/R009-localization.md) 直接查询 77.58 ns/次。独立树库存联动 66/66 另计，未合入；第 8 轮复跑同一组，Unity 自然退出，退出码 0，耗时 122.277 秒。
+
+**未结项：**
+
+- [独立宿主](../tests/gas-config-onboarding-official.md)：非友元 Core 235/235、Core + ECS 56/56 用例通过，但原项目在默认和 `-nographics` 两种模式均未正常退出。无图形复跑分别于 360.12 秒、360.59 秒超时。另一新建 ECS 项目曾退出 0，不能据此认定修复。Public 空缓存仍超时；ECS 四轮用例一致，成功与超时宿主源码和依赖相同。Public 复现采样显示 Unity 在等待作业系统关闭，同时 Curl 网络作业持续运行。2026-12-13 同版本无 NF 的最小项目 1/1 通过后仍在 360.19 秒超时。该现象不要求加载 NF，批处理退出调查已暂停；最小项目未采栈，不能认定三组同因或已解决。正常退出日志的 Persistent 分配警告另行排查，见[对照复核](../tests/gas-config-onboarding-official.md)。
+- [历史 API](../requirements/R012-core-service-composition.md#公开-api-迁移)：四版测试源码已交叉编译，只有 2.1.2 可直接编译；未覆盖所有外部消费者或二进制兼容性。
+- [工具分发](../requirements/R005-luban-ai-toolchain.md)：本机双路径一致不代替第二台机器复验。正式发布与 [GAS 增强项](../issues/IS002-gas.md#附加施加条件与免疫-cue) 仍待决定。
+
+前次受测为 `f52c54c` 加工作区改动：[T025 后续联验](../tests/T025-p004-binding-cue-bridge.md) 690 通过、0 失败、1 显式跳过，单跑 1/1 通过。持续 Cue 回收、Core 引用专项 48/48、Demo 导出路径及退出码均在本轮覆盖；随后异步导出重入与失败重试、生产效果授予技能扣费及到期回收在 T025 增量专项 63/63 通过（未手动点击菜单），[R012](../requirements/R012-core-service-composition.md#公开-api-迁移) 已补四版原配与交叉编译：2.1.2 测试源码可直接编译，2.0.0、2.1.0 和 2.1.1 需迁移，尚非全量外部兼容验证。Inventory 独立树未集成，50 万实例 v1 单独基线 14.902 秒，v2 混合负载及限制见 [IS004](../issues/IS004-development-backlog.md#inventory)。G 新档非战斗引用通过 4/4。以下保留 `f70b89b` 起的分项证据。
 
 | 范围 | 已厘清 | 验收余项 |
 |---|---|---|
 | GAS / Timer 与 ASC | 生产 `BattleRuntime` 在自己的 World 内创建计时器再安装战斗系统，不再依赖旧 Timer/World 服务注册顺序；生产 ASC 级联有仓库内独立 D 用例证据。 | 旧版逆序启动未实测，不回填成历史修复；D 用例已合入并通过联验。 |
-| GAS / Demo 与绑定 | `refs/heads/claude/sleepy-engelbart-e495c2`（基线 `a2cbd4e`）修复技能未注册、缺空参数和火球未扣费。真实场景 Play Mode：一次请求、一次激活，玩家 HP 500 → 450、MP 200 → 170，敌人 HP 不变；29 MP 负例通过；GAS/ECS EditMode 241/241。 | 首次施法修复已合入；四个技能重复施法的补丁在工作区通过 T024，尚未提交；现有自伤目标语义未改。绑定初值、跨宿主重绑和重复解绑已在工作区通过 [T025](../tests/T025-p004-binding-cue-bridge.md)。 |
-| GAS / Cue | 已复现普通 Cue 生产父级条件未命中，修复为生产 `BattleTags` 判定并保留旧宿主精确匹配。[GAS/ECS EditMode 242/242](../tests/gas-cue-tag-conditions.md)；已合入并通过 T024。 | 持续 Cue 的 World、目标绑定与正常起止已通过 [T025](../tests/T025-p004-binding-cue-bridge.md)，强制终止、专用免疫 Cue 与附加施加条件仍须分别核对。 |
+| GAS / Demo 与绑定 | `refs/heads/claude/sleepy-engelbart-e495c2`（基线 `a2cbd4e`）修复技能未注册、缺空参数和火球未扣费。真实场景 Play Mode：一次请求、一次激活，玩家 HP 500 → 450、MP 200 → 170，敌人 HP 不变；29 MP 负例通过；GAS/ECS EditMode 241/241。 | 首次施法修复已合入；四个技能重复施法的补丁已通过 T024 并提交为 `fb65e18`；现有自伤目标语义未改。绑定初值、跨宿主重绑和重复解绑已在工作区通过 [T025](../tests/T025-p004-binding-cue-bridge.md)。 |
+| GAS / Cue | 已复现普通 Cue 生产父级条件未命中，修复为生产 `BattleTags` 判定并保留旧宿主精确匹配。[GAS/ECS EditMode 242/242](../tests/gas-cue-tag-conditions.md)；已合入并通过 T024。 | 持续 Cue 的 World、目标绑定与正常起止已通过 [T025](../tests/T025-p004-binding-cue-bridge.md)，强制终止四例及自然到期在 `f52c54c` 加工作区修复后通过专项；附加施加条件已通过 6 例，专用免疫 Cue 仍待裁决。 |
 | Config / 兼容 | 默认宿主整包关闭已联验；外部非 `Architecture` 夹具在 `refs/heads/claude/frosty-nobel-0d8d0f` 上 Config EditMode 48/48 通过（含两项新增）：无协调器能注册和读取，显式关闭后清空；旧协调器将关闭排队至整包结算完成。 | 外部宿主夹具已合入并通过 T024。工厂、ECS 及 Config 的旧引用和外部迁移说明齐备前不退役；干净 UPM 与跨机器工具分别取证。 |
 
 ## 清零口径

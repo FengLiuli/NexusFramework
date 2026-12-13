@@ -7,13 +7,13 @@
 | 内容 | 状态 | 依据 |
 |---|---|---|
 | [多语言宽表及诊断](#宽表输入与注册结果) | 已完成 | 确认基准：`core-v2.0.0` [R010 需求快照][r010-old] RC1–RC14；不包含分表替换裁决或实现结果。 |
-| [同来源分表覆盖](#同来源分表覆盖未决) | 正在进行 | `core-v2.0.0` R010 分表调用与 [R009 整来源替换](R009-localization.md#同来源分表覆盖未决)冲突。 |
-| [交付验收](#验收条件) | 未开始 | `NexusFramework.LocalizationForConfig` 及其两项依赖均无对应源码入口，未执行验收。 |
+| [同来源分表覆盖](#同来源分表覆盖) | 已完成 | 以来源命名空间内的字符串表身份独立替换与撤销；同来源分表键冲突整表拒绝。 |
+| [交付验收](#验收条件) | 正在进行 | 已有[独立 EditMode 夹具](../../Assets/Tests/LocalizationForConfig/WideTableAdapterTests.cs)，`Logs/is004-updated.xml` 中 WideTableAdapterTests 4/4，覆盖合并、分表拒绝、回退及覆盖率。 |
 
 ## 范围
 
-- `NexusFramework.LocalizationForConfig` → 多语言配置表适配（拟建）。
-- `NexusFramework.LocalizationForConfig` → 孤儿键与覆盖率报告（拟建）。
+- `NexusFramework.LocalizationForConfig` → 多语言配置表适配。
+- `NexusFramework.LocalizationForConfig` → 孤儿键与覆盖率报告。
 
 ## 目标与边界
 
@@ -29,9 +29,13 @@
 
 按目标分组，对照目标包已注册的表视图：译表有键但目标表没有对应键时仅告警，文本仍可注册；目标未注册则标为待校验，不认定为孤儿。一个表可涵盖多目标并按键前缀归组。按 `(子包, target, 语言)` 统计该组有效非空单元格 / 总条目数，说明列不参与。启动完成后集中输出，可结构化导出供 Editor/CI，日志仅作摘要；检测只读、报告不阻断启动，也不改变文本。
 
-## 同来源分表覆盖未决
+## 同来源分表覆盖
 
-旧需求把一个子包限定为一表，但允许同一内容包有多表并由编排层分别调用；当多表共享来源与语言时，[R009 RL6 的整来源替换](R009-localization.md#同来源分表覆盖未决)会覆盖掉先注册的表（哪怕键不重叠）。本轮不把「分别调用且互不影响」冒充可实现契约；在共同裁定注册身份、替换范围与失败边界后再验收多表重载。列映射在清单或代码中的最终位置、报告格式、目标表中有效文本键的枚举约定和 Editor 预览工具仍待确认；R008 尚未成文，清单不是接入前提。
+`NexusFramework.LocalizationForConfig` 随 Content 分发，不强制安装 Config。UPM 下由 Version Defines 检测 `com.nexusframework.config`（不限版本，含预发布版），以 `NF_CONFIG_AVAILABLE` 约束程序集；直接使用 Assets 源码的工程由宿主提供同名符号。
+
+[WideTableAdapter](../../Assets/NexusFramework.Content/Integrations/LocalizationForConfig/WideTableAdapter.cs) 以 [R009 分表契约](R009-localization.md#同来源分表覆盖) 的 `tableId` 为子包身份，独立于 Config 物理表名。宿主提供除 ID、is_void 外的列描述及读取委托；适配器读取有效行，完成全部列校验后一次提交。空值保留行身份，但不构成翻译。撤销经核心 `RemoveTable` 或 `RemoveSource`，不改变 Config 原表。
+
+`BindTarget` 绑定目标有效行视图，按完整 ID 匹配。每次返回的 `WideTableResult` 为当次快照，由调用方在启动后集中汇总；目标缺失或读取异常仅记待校验。夹具使用 `MemoryDataPackSource → TableModel.RegisterDataPack → GetTable`，重复键经选择器制造，因 Config 在读表前已拒绝原始重复 ID。
 
 ## 验收条件
 
@@ -49,7 +53,7 @@
 
 ### AC-R010-04 分表隔离
 
-本条待[共同裁决](#同来源分表覆盖未决)后执行。用同一内容包的两张宽表（同语言、含相同及不同键）检查分别提交、重载与整表拒绝后的最终结果，和 [R009 的分表验收](R009-localization.md#ac-r009-04-分表重载)共用契约。
+用同一内容包的两张宽表（同语言、含相同及不同键）检查分别提交、重载与整表拒绝后的最终结果，和 [R009 的分表验收](R009-localization.md#ac-r009-04-分表重载)共用契约。
 
 历史依据：[R010 宽表与报告快照][r010-old]、[内容包模型](../brainstorms/B001-content-pack-model.md)。
 

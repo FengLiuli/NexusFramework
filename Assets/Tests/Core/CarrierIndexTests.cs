@@ -370,6 +370,44 @@ namespace NexusFramework.Core.Tests
         }
 
         [Test]
+        public void CopyTo_ReusesBufferAndOverwritesPreviousMembers()
+        {
+            var index = new CarrierGroupIndex<string>("byFlag");
+            var first = manager.CreateCarrier("Test");
+            var second = manager.CreateCarrier("Test");
+            index.Add("red", first);
+            index.Add("red", second);
+            index.Add("blue", second);
+            var buffer = new List<int>(8) { -1 };
+
+            Assert.That(index.CopyTo("red", buffer), Is.EqualTo(2));
+            Assert.That(buffer, Is.EquivalentTo(new[] { first, second }));
+            Assert.That(index.CopyTo("blue", buffer), Is.EqualTo(1));
+            Assert.That(buffer, Is.EqualTo(new[] { second }));
+            Assert.That(buffer.Capacity, Is.EqualTo(8));
+            buffer.Clear();
+            Assert.That(index.Get("blue"), Is.EquivalentTo(new[] { second }));
+        }
+
+        [Test]
+        public void CopyTo_EmptyGroupClearsBufferWithoutCreatingGroup()
+        {
+            var index = new CarrierGroupIndex<string>("byFlag");
+            var buffer = new List<int> { manager.CreateCarrier("Test") };
+            Assert.That(index.CopyTo("missing", buffer), Is.Zero);
+            Assert.That(buffer, Is.Empty);
+            Assert.That(index.GroupCount, Is.Zero);
+        }
+
+        [Test]
+        public void CopyTo_NullBufferThrows()
+        {
+            var index = new CarrierGroupIndex<string>("byFlag");
+            var error = Assert.Throws<ArgumentNullException>(() => index.CopyTo("missing", null));
+            Assert.That(error.ParamName, Is.EqualTo("buffer"));
+        }
+
+        [Test]
         public void KeysOf_ReturnsAllKeysOfCarrier()
         {
             var g = new CarrierGroupIndex<string>("byFlag");

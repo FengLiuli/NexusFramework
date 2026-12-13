@@ -1,0 +1,8 @@
+[
+  {
+    "ID": "core:gas.ability.focus",
+    "is_void": false,
+    "timeline_id": "core:gas.timeline.focus",
+    "required_tag_id": "core:gas.tag.ready"
+  }
+]

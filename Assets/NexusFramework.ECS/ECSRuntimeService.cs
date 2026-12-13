@@ -17,6 +17,7 @@ namespace NexusFramework.ECS
         private World mWorld;
         private Architecture mOwner;
         private IArchitectureLifecycleCoordinator mLegacyLifecycle;
+        private IdDomainReservations mExternalDomains;
         private int mOwnerThread;
         private bool mStopping;
         private bool mEvaluatingAttributes;
@@ -74,7 +75,37 @@ namespace NexusFramework.ECS
             mOwnerThread = Thread.CurrentThread.ManagedThreadId;
             mOwner = owner;
             mLegacyLifecycle = legacy;
-            mWorld = new World($"NexusFramework ECS ({Architecture.ArchitectureId})");
+            // 派生宿主即使重实现协调接口，也已由 Architecture 统一绑定全部域。
+            if (Architecture is not NexusFramework.Architecture)
+            {
+                var ids = Architecture.GetService<IIDService>();
+                var carriers = Carriers;
+                var tags = Tags;
+                if (!ReferenceEquals(ids.Architecture, Architecture) || !ReferenceEquals(carriers.Architecture, Architecture) ||
+                    !ReferenceEquals(tags.Architecture, Architecture))
+                    throw new InvalidOperationException("External ECS services must belong to the same host.");
+                mExternalDomains = new IdDomainReservations(ids, new ICanInit[] { carriers, tags });
+            }
+            try
+            {
+                if (mExternalDomains != null)
+                {
+                    Architecture.GetService<IIDService>().BindDomainReservations(mExternalDomains);
+                    mExternalDomains.BindConsumers();
+                }
+                mWorld = new World($"NexusFramework ECS ({Architecture.ArchitectureId})");
+            }
+            catch
+            {
+                ReleaseExternalDomains();
+                throw;
+            }
+        }
+
+        private void ReleaseExternalDomains()
+        {
+            mExternalDomains?.Revoke();
+            mExternalDomains = null;
         }
 
         private void PrepareShutdown()
@@ -145,7 +176,11 @@ namespace NexusFramework.ECS
             mRetiredIds.Clear();
             mPublished = CarrierSnapshot.Empty;
             try { ShutdownExtension(); }
-            finally { if (world is { IsCreated: true }) world.Dispose(); }
+            finally
+            {
+                ReleaseExternalDomains();
+                if (world is { IsCreated: true }) world.Dispose();
+            }
         }
 
         private static Architecture GetDefaultLifecycleOwner(IArchitecture owner)

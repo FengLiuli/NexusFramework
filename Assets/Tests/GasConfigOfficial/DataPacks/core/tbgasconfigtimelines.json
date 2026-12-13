@@ -1,0 +1,9 @@
+[
+  {
+    "ID": "core:gas.timeline.focus",
+    "is_void": false,
+    "duration_frames": 12,
+    "trigger_frame": 2,
+    "effect_id": "core:gas.effect.focus"
+  }
+]

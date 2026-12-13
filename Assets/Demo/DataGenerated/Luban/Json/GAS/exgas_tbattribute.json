@@ -83,5 +83,10 @@
     "ID": 17,
     "Name": "Supplies",
     "Desc": "单位每月消耗多少补给品作为维护"
+  },
+  {
+    "ID": 18,
+    "Name": "Stamina",
+    "Desc": "耐力"
   }
 ]

@@ -16,6 +16,28 @@ namespace NexusFramework.Core.Tests
         private static readonly IMMCUtility Mmc = new MMCUtility();
 
         [Test]
+        public void BatchReceipt_ProducerBufferReuseCannotChangePublishedResults()
+        {
+            var queued = CarrierBatchResult.Queued(Guid.NewGuid(), 1, 1, 1, out var completion);
+            var buffer = new[] { new CarrierOperationResult(CarrierOperationStatus.Succeeded) };
+            IReadOnlyList<CarrierOperationResult> observed = null;
+            Assert.That(queued.Receipt.TryRegisterCompletion(receipt =>
+            {
+                observed = receipt.Results;
+                // 模拟生产者在通知期间复用原数组。
+                buffer[0] = new CarrierOperationResult(CarrierOperationStatus.Cancelled);
+            }), Is.True);
+
+            completion.Complete(buffer);
+            Assert.That(observed, Is.Not.Null);
+            Assert.That(observed[0].Success, Is.True);
+            Assert.That(observed[0].CarrierId, Is.Zero);
+            if (observed is IList<CarrierOperationResult> list)
+                Assert.Throws<NotSupportedException>(() => list[0] = buffer[0]);
+            Assert.That(queued.Receipt.Results[0].Status, Is.EqualTo(CarrierOperationStatus.Succeeded));
+        }
+
+        [Test]
         public void ExistingValue_RemainsAtPreviousVersionUntilPublish()
         {
             var backend = new FrameCarrier();

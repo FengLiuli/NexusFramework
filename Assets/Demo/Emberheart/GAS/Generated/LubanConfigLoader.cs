@@ -187,6 +187,7 @@ namespace NexusFramework.GAS.Config
                 {
                     var cueTypeName = data.CueLogic.GetType().Name;
                     var param = CreateCueParam(data.CueLogic);
+                    if (param == null) continue;
 
                     int[] FlattenTags(cfg.TagRequirementData? req)
                     {
@@ -220,6 +221,7 @@ namespace NexusFramework.GAS.Config
                 {
                     var mmcTypeName = data.MmcLogic.GetType().Name;
                     var param = CreateMmcParam(data.MmcLogic);
+                    if (param == null) continue;
                     mmcs[data.ID] = new MMCConfig
                     {
                         MmcType = mmcTypeName,
@@ -246,7 +248,7 @@ namespace NexusFramework.GAS.Config
         {
             if (_tables == null) return null;
 
-            var data = Tables.TbgameplayEffect.Get(id);
+            var data = Tables.TbgameplayEffect.GetOrDefault(id);
             if (data == null)
             {
                 Debug.LogError($"[LubanConfigLoader] GameplayEffect_ID:{id} 不存在.");
@@ -340,13 +342,15 @@ namespace NexusFramework.GAS.Config
                 for (var i = 0; i < data.Modifiers.Count; i++)
                 {
                     var info = data.Modifiers[i];
+                    var mmc = info.Mmc == 0 && !Tables.Tbmmc.DataMap.ContainsKey(0) ? new ECS.MMCConfig() : GetMmcConfig(info.Mmc);
+                    if (mmc == null) return Array.Empty<GameplayEffectComponentConfig>();
                     modifierSettings[i] = new ModifierSetting
                     {
                         AttrSetCode = info.AttrSet,
                         AttrCode = info.Attribute,
                         Magnitude = info.Magnitude,
                         Operation = (GEOperation)info.Operation,
-                        MMC = GetMmcConfig(info.Mmc)
+                        MMC = mmc
                     };
                 }
                 configs.Add(new MCConfModifiers { modifierSettings = modifierSettings });
@@ -357,7 +361,10 @@ namespace NexusFramework.GAS.Config
             {
                 var cues = new ECS.GameplayCueConfig[data.CueOnApply.Count];
                 for (var i = 0; i < data.CueOnApply.Count; i++)
+                {
                     cues[i] = GetCueConfig(data.CueOnApply[i]);
+                    if (cues[i] == null) return Array.Empty<GameplayEffectComponentConfig>();
+                }
                 configs.Add(new ConfCueOnApply { cues = cues });
             }
 
@@ -366,7 +373,10 @@ namespace NexusFramework.GAS.Config
             {
                 var cues = new ECS.GameplayCueConfig[data.CueOnTick.Count];
                 for (var i = 0; i < data.CueOnTick.Count; i++)
+                {
                     cues[i] = GetCueConfig(data.CueOnTick[i]);
+                    if (cues[i] == null) return Array.Empty<GameplayEffectComponentConfig>();
+                }
                 configs.Add(new ConfCueOnTick { cues = cues });
             }
 
@@ -375,7 +385,10 @@ namespace NexusFramework.GAS.Config
             {
                 var cues = new ECS.GameplayCueConfig[data.CueOnAdd.Count];
                 for (var i = 0; i < data.CueOnAdd.Count; i++)
+                {
                     cues[i] = GetCueConfig(data.CueOnAdd[i]);
+                    if (cues[i] == null) return Array.Empty<GameplayEffectComponentConfig>();
+                }
                 configs.Add(new ConfCueOnAdd { cues = cues });
             }
 
@@ -384,7 +397,10 @@ namespace NexusFramework.GAS.Config
             {
                 var cues = new ECS.GameplayCueConfig[data.CueOnRemove.Count];
                 for (var i = 0; i < data.CueOnRemove.Count; i++)
+                {
                     cues[i] = GetCueConfig(data.CueOnRemove[i]);
+                    if (cues[i] == null) return Array.Empty<GameplayEffectComponentConfig>();
+                }
                 configs.Add(new ConfCueOnRemove { cues = cues });
             }
 
@@ -393,7 +409,10 @@ namespace NexusFramework.GAS.Config
             {
                 var cues = new ECS.GameplayCueConfig[data.CueOnActivate.Count];
                 for (var i = 0; i < data.CueOnActivate.Count; i++)
+                {
                     cues[i] = GetCueConfig(data.CueOnActivate[i]);
+                    if (cues[i] == null) return Array.Empty<GameplayEffectComponentConfig>();
+                }
                 configs.Add(new ConfCueOnActivate { cues = cues });
             }
 
@@ -402,7 +421,10 @@ namespace NexusFramework.GAS.Config
             {
                 var cues = new ECS.GameplayCueConfig[data.CueOnDeactivate.Count];
                 for (var i = 0; i < data.CueOnDeactivate.Count; i++)
+                {
                     cues[i] = GetCueConfig(data.CueOnDeactivate[i]);
+                    if (cues[i] == null) return Array.Empty<GameplayEffectComponentConfig>();
+                }
                 configs.Add(new ConfCueOnDeactivate { cues = cues });
             }
 
@@ -453,7 +475,7 @@ namespace NexusFramework.GAS.Config
         {
             if (_tables == null) return null;
 
-            var data = Tables.Tbability.Get(id);
+            var data = Tables.Tbability.GetOrDefault(id);
             if (data == null)
             {
                 Debug.LogError($"[LubanConfigLoader] Ability_ID:{id} 不存在.");
@@ -467,8 +489,11 @@ namespace NexusFramework.GAS.Config
 
             // cost
             if (data.Cost != 0)
-                configs.Add(new ConfAbilityCost
-                { CostComponentConfigs = GetEffectConfig(data.Cost) });
+            {
+                var cost = GetEffectConfig(data.Cost);
+                if (cost == null || cost.Length == 0) return Array.Empty<AbilityComponentConfig>();
+                configs.Add(new ConfAbilityCost { CostComponentConfigs = cost });
+            }
 
             // cooldown
             if (data.Cd != 0)
@@ -562,7 +587,7 @@ namespace NexusFramework.GAS.Config
         {
             if (_tables == null) return null;
 
-            var data = Tables.TbgameplayCue.Get(id);
+            var data = Tables.TbgameplayCue.GetOrDefault(id);
             if (data == null)
             {
                 Debug.LogError($"[LubanConfigLoader] Cue_ID:{id} 不存在.");
@@ -578,6 +603,7 @@ namespace NexusFramework.GAS.Config
             }
 
             var param = CreateCueParam(data.CueLogic);
+            if (param == null) return null;
 
             (int[] all, int[] any, int[] none) ParseTagRequirement(cfg.TagRequirementData? requirement)
             {
@@ -610,20 +636,22 @@ namespace NexusFramework.GAS.Config
         {
             if (_tables == null) return new ECS.MMCConfig();
 
-            var data = Tables.Tbmmc.Get(id);
+            var data = Tables.Tbmmc.GetOrDefault(id);
             if (data == null)
             {
                 Debug.LogError($"[LubanConfigLoader] MMC_ID:{id} 不存在.");
-                return new ECS.MMCConfig();
+                return null;
             }
 
             var mmcTypeName = data.MmcLogic.GetType().Name;
             var mmcLogicType = GasMmcHelper.GetMmcType(mmcTypeName);
+            var param = CreateMmcParam(data.MmcLogic);
+            if (mmcLogicType == null || param == null) return null;
 
             return new ECS.MMCConfig
             {
-                MmcType = mmcLogicType ?? typeof(ECS.MMCNone),
-                MmcParameter = CreateMmcParam(data.MmcLogic)
+                MmcType = mmcLogicType,
+                MmcParameter = param
             };
         }
 
@@ -636,7 +664,7 @@ namespace NexusFramework.GAS.Config
         {
             if (_tables == null) return (Array.Empty<int>(), Array.Empty<object>(), Array.Empty<AbilityComponentConfig[]>(), 0);
 
-            var data = Tables.Tbasc.Get(id);
+            var data = Tables.Tbasc.GetOrDefault(id);
             if (data == null)
             {
                 Debug.LogError($"[LubanConfigLoader] ASC_ID:{id} 不存在.");
@@ -698,13 +726,15 @@ namespace NexusFramework.GAS.Config
                     {
                         foreach (var cfgClip in cfgTrack.TaskClips)
                         {
+                            var parameter = CreateAbilityTaskParam(cfgClip.Task);
+                            if (parameter == null) return null;
                             track.TaskClips.Add(new TaskClipData
                             {
                                 Name = cfgClip.Name,
                                 StartTime = cfgClip.StartTime,
                                 EndTime = cfgClip.EndTime,
                                 TaskType = cfgClip.Task?.GetType().Name,
-                                Parameter = CreateAbilityTaskParam(cfgClip.Task)
+                                Parameter = parameter
                             });
                         }
                     }
@@ -764,6 +794,12 @@ namespace NexusFramework.GAS.Config
                 }
             }
 
+            foreach (var row in Tables.TbgameplayCue.DataList)
+                if (CreateCueParam(row.CueLogic) == null) problems.Add($"Cue {row.ID}: invalid CueLogic.Param.");
+            foreach (var row in Tables.Tbmmc.DataList)
+                if (CreateMmcParam(row.MmcLogic) == null) problems.Add($"MMC {row.ID}: invalid MmcLogic.Param.");
+            foreach (var row in Tables.TbtimelineAbility.DataList)
+                if (GetTimelineAbilityParam(row.ID) == null) problems.Add($"Timeline {row.ID}: invalid Task.Param.");
             return problems;
         }
 
@@ -790,9 +826,7 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            var field = logicData.GetType().GetField("Param");
-            var source = field == null ? logicData : field.GetValue(logicData);
-            return XParamFiller.Fill(param, source) ? param : null;
+            return XParamFiller.FillLogicParam(param, logicData);
         }
 
         /// <summary>创建 Cue 参数实例</summary>
@@ -813,9 +847,7 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            XParamFiller.Fill(param, cueData);
-
-            return param;
+            return XParamFiller.FillLogicParam(param, cueData);
         }
 
         /// <summary>创建 MMC 参数实例</summary>
@@ -836,9 +868,7 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            XParamFiller.Fill(param, mmcData);
-
-            return param;
+            return XParamFiller.FillLogicParam(param, mmcData);
         }
 
         /// <summary>创建 AbilityTask 参数实例</summary>
@@ -859,9 +889,7 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            XParamFiller.Fill(param, taskData);
-
-            return param;
+            return XParamFiller.FillLogicParam(param, taskData);
         }
 
     }

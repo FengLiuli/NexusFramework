@@ -1,1 +1,43 @@
-[]
+[
+  {
+    "ID": 10001,
+    "Name": "测试时间轴",
+    "LifeTime": 60,
+    "ManualEndAbility": false,
+    "Tracks": [
+      {
+        "Name": "Track0",
+        "TaskClips": [
+          {
+            "StartTime": 0,
+            "EndTime": 0,
+            "Name": "开场日志",
+            "Task": {
+              "$type": "TaskDebug",
+              "Param": {
+                "Value": "timeline begin"
+              }
+            }
+          },
+          {
+            "StartTime": 10,
+            "EndTime": 20,
+            "Name": "施法",
+            "Task": {
+              "$type": "TaskApplyEffects",
+              "Param": {
+                "IDs": [
+                  1002
+                ],
+                "TargetCatcher": {
+                  "$type": "CatchSelf",
+                  "Param": {}
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

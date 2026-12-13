@@ -1,8 +1,8 @@
 # NexusFramework Core
 
-最后编辑版本：2.1.2
+最后编辑版本：2.2.0
 
-**2.1.2 包含不兼容的 API 变更。** 现行示例与迁移见 [Core 指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.2/docs/guides/G002-core-quickstart.md)和[安装指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.2/docs/guides/G001-install-and-release.md)。
+**从旧版升级时请核对 API 迁移说明。** 现行示例与迁移见 [Core 指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/guides/G002-core-quickstart.md)和[安装指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/guides/G001-install-and-release.md)。
 
 **从 2.0.0 升级需迁移公共 API。** 参见 [2.1.0 变更日志](./CHANGELOG.md)及[迁移表](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.0/docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 
@@ -14,17 +14,17 @@
 
 在宿主工程的 `Packages/manifest.json` 中添加：
 
-键是 Core 的 UPM 包名。`?path=` 指向仓库里的 Core 包目录，`#core-v2.1.2` 固定发布标签；把这条依赖合并到现有 `dependencies` 中。
+键是 Core 的 UPM 包名。`?path=` 指向仓库里的 Core 包目录，`#core-v2.2.0` 固定发布标签；把这条依赖合并到现有 `dependencies` 中。
 
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.2"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.2.0"
   }
 }
 ```
 
-将 `#core-v2.1.2` 替换为目标版本 tag（命名规则：`core-v<version>`）。同一仓库的 GAS 包必须单独声明，UPM 不会根据 `?path=` 自动解析同仓库依赖。
+将 `#core-v2.2.0` 替换为目标版本 tag（命名规则：`core-v<version>`）。同一仓库的 GAS 包必须单独声明，UPM 不会根据 `?path=` 自动解析同仓库依赖。
 
 ## 依赖与要求
 
@@ -35,7 +35,7 @@
 
 ## 最小示例
 
-以下为 2.1.0 的历史示例；2.1.2 请使用上方固定版本的 Core 指南。
+以下为 2.1.0 的历史示例；2.2.0 请使用上方固定版本的 Core 指南。
 
 ```csharp
 using NexusFramework;
@@ -135,7 +135,7 @@ public sealed class GameBootstrap : MonoBehaviour
 - **Service / Model / Utility**：按权限分层注册的业务组件，统一实现 `ICanInit`，由容器在架构 `OnInit()` 之前初始化；组件依赖声明不保证初始化顺序。
 - **Carrier / Trait**：多实例数据容器。Carrier 实例是架构内唯一的 `int` 句柄，Trait 按 `typeof(T)` 精确挂载。
 - **Tag**：点分层字符串（如 `entity.player`），支持父子层级匹配；由 `ITagService` 独立管理。
-- **Identity**：架构内按域分配 ID，保留域对普通调用方只读。已发布的 `2.1.0` 用 `GetService<IIdService>()`；P002 未发布工作区改用 `GetService<IIDService>()`，并将 Carrier 实例按类型分域。见 [API 迁移](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D015-core-service-composition.md#公开-api-迁移)。
+- **Identity**：架构内按域分配 ID，保留域对普通调用方只读。已发布的 `2.1.0` 用 `GetService<IIdService>()`；P002 未发布工作区改用 `GetService<IIDService>()`，并将 Carrier 实例按类型分域。见 [API 迁移](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D015-core-service-composition.md#公开-api-迁移)。
 
 ## 关键约束
 
@@ -149,9 +149,9 @@ public sealed class GameBootstrap : MonoBehaviour
 ## 文档与链接
 
 - [CHANGELOG.md](./CHANGELOG.md)
-- [Core 运行时设计](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D010-core-runtime.md)
-- [Core 接入指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G002-core-quickstart.md)
-- [UPM 包与发布设计](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)
+- [Core 运行时设计](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D010-core-runtime.md)
+- [Core 接入指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/guides/G002-core-quickstart.md)
+- [UPM 包与发布设计](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D013-package-release.md)
 
 ## 过渡 API
 

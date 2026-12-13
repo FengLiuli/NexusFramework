@@ -127,6 +127,16 @@ namespace NexusFramework.DataCarrier
                 ? new List<int>(members)
                 : Array.Empty<int>();
 
+        /// <summary>覆盖调用方缓冲；预留足够容量后不创建分组快照。</summary>
+        public int CopyTo(TKey key, List<int> buffer)
+        {
+            if (buffer == null) throw new ArgumentNullException(nameof(buffer));
+            buffer.Clear();
+            if (_groups.TryGetValue(key, out var members))
+                foreach (var member in members) buffer.Add(member);
+            return buffer.Count;
+        }
+
         /// <summary>某载体所属的所有 key（快照副本）。</summary>
         public IReadOnlyCollection<TKey> KeysOf(int carrier)
             => _keysByCarrier.TryGetValue(carrier, out var keys)

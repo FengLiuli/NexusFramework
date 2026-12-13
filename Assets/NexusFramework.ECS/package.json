@@ -1,11 +1,11 @@
 {
   "name": "com.nexusframework.ecs",
-  "version": "0.1.0-pre.1",
+  "version": "0.2.0-pre.1",
   "displayName": "NexusFramework ECS",
   "description": "ECS storage for NexusFramework carriers. Requires the matching NexusFramework Core release.",
   "unity": "2022.3",
   "dependencies": {
-    "com.nexusframework.core": "2.1.2",
+    "com.nexusframework.core": "2.2.0",
     "com.unity.entities": "1.3.15",
     "com.unity.collections": "2.5.7",
     "com.unity.burst": "1.8.19",

@@ -9,8 +9,8 @@ namespace NexusFramework.GAS.Editor
     {
         private const string SETTING_PATH = "Assets/Settings/GASSetting.asset";
 
-        public const string DEFAULT_TABLE_OUTPUT_PATH = "Assets/DataGenerated/Luban/Json/GAS";
-        public const string DEFAULT_CONFIG_PROJECT_PATH = "Config/exgas_config";
+        public const string DEFAULT_TABLE_OUTPUT_PATH = "Assets/Demo/DataGenerated/Luban/Json/GAS";
+        public const string DEFAULT_CONFIG_PROJECT_PATH = "Assets/Demo/Table";
         public const string DEFAULT_LUBAN_CONFIG_LOADER_PATH = "Assets/Demo/Emberheart/GAS/Generated/LubanConfigLoader.cs";
 
         [Header("表导出路径（Luban JSON 输出）")]
@@ -34,8 +34,19 @@ namespace NexusFramework.GAS.Editor
             return Path.Combine(projectRoot, ConfigProjectPath, "gen.bat");
         }
 
-        public void RunGenBat()
+        private static bool exporting;
+
+        public void RunGenBat() => RunExport(false).GetAwaiter().GetResult();
+
+        internal async void RunFromEditor() => await RunExport(true);
+
+        private async System.Threading.Tasks.Task RunExport(bool background)
         {
+            if (exporting)
+            {
+                UnityEngine.Debug.LogWarning("[NF.GAS] Export already running.");
+                return;
+            }
             var bat = FullGenBatPath();
             if (!File.Exists(bat))
             {
@@ -44,27 +55,49 @@ namespace NexusFramework.GAS.Editor
             }
             var projectRoot = Application.dataPath.Substring(0, Application.dataPath.Length - 6);
             var jsonOutputPath = Path.Combine(projectRoot, TableOutputPath);
-            var process = new Process
+            exporting = true;
+            try
             {
-                StartInfo = new ProcessStartInfo
+                using var process = new Process
                 {
-                    FileName = bat,
-                    Arguments = $"\"{jsonOutputPath}\"",
-                    WorkingDirectory = Path.GetDirectoryName(bat),
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true
+                    StartInfo = new ProcessStartInfo
+                    {
+                        FileName = bat,
+                        Arguments = $"\"{Path.GetFullPath(jsonOutputPath)}\"",
+                        WorkingDirectory = Path.GetDirectoryName(bat),
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true
+                    }
+                };
+                process.Start();
+                // 两条管道都要先开始读取，避免子进程写满缓冲区后阻塞。
+                var output = process.StandardOutput.ReadToEndAsync();
+                var error = process.StandardError.ReadToEndAsync();
+                if (background) await System.Threading.Tasks.Task.Run(() => process.WaitForExit());
+                else process.WaitForExit();
+                var message = $"[NF.GAS] Luban gen.bat exited with code: {process.ExitCode}";
+                var details = output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult();
+                if (process.ExitCode != 0)
+                {
+                    UnityEngine.Debug.LogError($"{message}\n{details}");
+                    return;
                 }
-            };
-            process.Start();
-            process.WaitForExit();
-            UnityEngine.Debug.Log($"[NF.GAS] Luban gen.bat exited with code: {process.ExitCode}");
-            AssetDatabase.Refresh();
+                UnityEngine.Debug.Log(message);
+                AssetDatabase.Refresh();
+            }
+            catch (System.Exception ex)
+            {
+                UnityEngine.Debug.LogException(ex);
+            }
+            finally { exporting = false; }
         }
 
         [MenuItem("NF.GAS/导出 Luban JSON 表")]
         private static void MenuGenJson()
         {
-            LoadOrCreate().RunGenBat();
+            LoadOrCreate().RunFromEditor();
         }
 
         public static GASSettingAsset LoadOrCreate()

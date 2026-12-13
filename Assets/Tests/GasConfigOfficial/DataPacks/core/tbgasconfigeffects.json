@@ -1,0 +1,11 @@
+[
+  {
+    "ID": "core:gas.effect.focus",
+    "is_void": false,
+    "attribute_id": "core:gas.attr.mana",
+    "operation": "Minus",
+    "magnitude": "5",
+    "mmc_id": "core:gas.mmc.focus",
+    "cue_id": "core:gas.cue.focus"
+  }
+]

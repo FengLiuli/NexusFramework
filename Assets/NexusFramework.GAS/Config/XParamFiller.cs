@@ -43,6 +43,14 @@ namespace NexusFramework.GAS.ECS
             return FillMembers(target, cfgSource, $"{target.GetType().Name} ← {cfgSource.GetType().Name}");
         }
 
+        // 逻辑包装层与参数对象分开处理，避免误拆参数对象本身的业务字段。
+        public static XParam FillLogicParam(XParam target, object logic)
+        {
+            var field = logic?.GetType().GetField("Param", CfgFlags);
+            var source = field == null ? logic : field.GetValue(logic);
+            return Fill(target, source) ? target : null;
+        }
+
         private static bool FillMembers(object target, object source, string path)
         {
             var ok = true;
@@ -346,7 +354,7 @@ namespace NexusFramework.GAS.ECS
 
         private static float? ReadFloat(Type type, object instance, string fieldName)
         {
-            var f = type.GetField(fieldName, BindingFlags.Public | BindingFlags.Instance);
+            var f = type.GetField(fieldName, CfgFlags);
             if (f == null) return null;
 
             var v = f.GetValue(instance);

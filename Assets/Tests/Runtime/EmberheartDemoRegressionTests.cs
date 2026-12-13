@@ -19,6 +19,13 @@ namespace NexusFramework.GAS.Tests.Runtime
         public IEnumerator FireballPublishesSelfDamageAndManaCostInEmberheartScene()
         {
             yield return new EnterPlayMode();
+            yield return VerifyFireballInPlayMode();
+            yield return new ExitPlayMode();
+        }
+
+        // 日志闭包不能跨 EnterPlayMode 的域重载。
+        private static IEnumerator VerifyFireballInPlayMode()
+        {
 
             const string scenePath = "Assets/Demo/Scenes/EmberheartDemo.unity";
             var logs = new List<string>();
@@ -26,9 +33,11 @@ namespace NexusFramework.GAS.Tests.Runtime
             Application.logMessageReceived += Capture;
             try
             {
-                yield return EditorSceneManager.LoadSceneAsyncInPlayMode(scenePath,
+                var load = EditorSceneManager.LoadSceneAsyncInPlayMode(scenePath,
                     new LoadSceneParameters(LoadSceneMode.Additive));
+                while (!load.isDone) yield return null;
                 var scene = SceneManager.GetSceneByPath(scenePath);
+                Assert.That(scene.isLoaded, Is.True);
                 var demo = scene.GetRootGameObjects().Select(root => root.GetComponentInChildren<DemoSceneManager>())
                     .Single(manager => manager != null);
                 var deadline = Time.realtimeSinceStartup + 10f;
@@ -64,7 +73,63 @@ namespace NexusFramework.GAS.Tests.Runtime
             {
                 Application.logMessageReceived -= Capture;
             }
-            yield return new ExitPlayMode();
+        }
+
+        private sealed class TableHost : GASArchitecture
+        {
+            protected override void OnInit()
+            {
+                base.OnInit();
+                DemoTableAbilities.Register();
+                var loader = new NexusFramework.GAS.Config.LubanConfigLoader();
+                loader.LoadTablesForEditor(Application.dataPath + "/Demo/DataGenerated/Luban/Json/GAS");
+                loader.RegisterAllConfigTo(GetModel<Models.ConfigModel>());
+            }
+        }
+
+        [Test]
+        public void TableAscGrantsMovementAndPublishesConfiguredState()
+        {
+            var view = new GameObject("Table actor");
+            try
+            {
+                using var host = new TableHost();
+                host.Initialize();
+                var model = host.GetModel<Models.ConfigModel>();
+                var asc = model.GetAscConfig(0).Value;
+                Assert.That(asc.AbilityIds, Does.Contain(1001));
+                var hp = model.GetAttrSetDef(2).Value.Attributes.Single(a => a.Code == 1);
+                Assert.That(hp.UseMinValue && hp.UseMaxValue, Is.True);
+                Assert.That((hp.MinValue, hp.MaxValue), Is.EqualTo((0f, 999f)));
+                const string type = "test:table/actor";
+                Assert.That(host.GetService<ICarrierService>().RegisterType(type), Is.Positive);
+                Assert.That(host.TryBeginFrame(), Is.True);
+                var actor = Publish(host.RequestCreateGASCarrier(type, 0, view));
+                Assert.That(host.TryGetGASLevel(actor, out var level) && level == 3, Is.True);
+                Assert.That(host.GetService<ITagService>().HasExactTag(actor, "Ability"), Is.True);
+                Assert.That(host.TryGetAttribute(actor, 2, 1, out var value), Is.True);
+                Assert.That(value, Is.EqualTo(100f));
+                view.transform.position = Vector3.one;
+                Publish(host.RequestActivateAbility(actor, 1001));
+                Assert.That(view.transform.position, Is.EqualTo(Vector3.zero));
+                Publish(host.RequestActivateAbility(actor, 1002, new XParamVector3(Vector3.right)));
+                Assert.That(view.transform.position, Is.EqualTo(Vector3.right));
+                Publish(host.RequestActivateAbility(actor, 1003, new XParamFloat(90f)));
+                Assert.That(Vector3.Distance(view.transform.forward, Vector3.right), Is.LessThan(0.001f));
+                var unknown = Publish(host.RequestCreateGASCarrier(type, 999999));
+                Assert.That(host.TryGetGASLevel(unknown, out var fallback) && fallback == 1, Is.True);
+                Assert.That(host.TryGetAttribute(unknown, 2, 1, out _), Is.False);
+
+                int Publish(CarrierBatchResult request)
+                {
+                    Assert.That(request.State, Is.EqualTo(CarrierBatchState.Queued));
+                    host.EndFrame(Time.fixedDeltaTime);
+                    Assert.That(host.TryBeginFrame(), Is.True);
+                    Assert.That(request.Receipt.Results.Select(r => r.Status), Is.All.EqualTo(CarrierOperationStatus.Succeeded));
+                    return request.Receipt.Results[0].CarrierId;
+                }
+            }
+            finally { Object.DestroyImmediate(view); }
         }
 
         [TestCase(1001, 30, "Cooldown")]

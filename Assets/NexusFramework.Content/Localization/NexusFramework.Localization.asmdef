@@ -1,0 +1,9 @@
+{
+    "name": "NexusFramework.Localization",
+    "rootNamespace": "NexusFramework.Localization",
+    "references": [
+        "NexusFramework"
+    ],
+    "autoReferenced": false,
+    "noEngineReferences": true
+}

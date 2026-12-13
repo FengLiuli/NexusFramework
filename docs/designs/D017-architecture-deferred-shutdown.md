@@ -11,7 +11,7 @@
 | [关闭契约](#关闭契约) | 拟定 |
 | [入口与边界](#入口与边界) | 拟定 |
 | [清理顺序](#清理顺序) | 拟定 |
-| [迁移与验收](#迁移与验收) | 待验证 |
+| [迁移与验收](#迁移与验收) | [独立宿主部分验证](#独立宿主与外部协调接口)；旧接口保留 |
 
 ## 范围
 
@@ -63,3 +63,40 @@ Core 内优先用 `Architecture` 现有能力实现，无需新增对业务公�
 | ECS 已发布与未发布工作 | 复用 [帧回执用例](../../Assets/Tests/ECSCarrier/ECSFrameTests.cs)：首个回执请求关闭后，新提交被拒绝；后续回执仍能读当前快照，载体事件、扩展批次仍派发；只取消未发布工作，不再开下一帧。 |
 | 正常关闭、启动回滚与工厂 | 复用 [ECS 存储用例](../../Assets/Tests/ECSCarrier/ECSCarrierStorageTests.cs) 和 [Core 工厂用例](../../Assets/Tests/Core/ArchitectureFactoryTests.cs)：准备钩子顺序不变；回滚不跑正常准备；清理故障不跳过其余组件且工厂不释放 ID；成功时只释放一次。 |
 | Config 数据包回调关闭 | 注册期间关闭排队；不在数据源或解码回调内清空模型；在途包按原策略结算，外层退出后清理；回调重入和关闭后的登记均被拒绝。 |
+
+## 独立宿主与外部协调接口
+
+### 非 Architecture 的 ECS 装配（2026-12-13，主树已验）
+
+旧协调接口仍有工厂、Config 和 ECS 消费者，保留全部成员。`Architecture` 的派生类即使重实现协调接口，也由 Core 负责域绑定；这条路径不能证明只实现接口的宿主能创建载体。外部程序集不能调用 `IdDomainReservations` 的内部构造、`BindConsumers` 和 `Revoke`。过去只检查协调器并创建 World，会让 `ECSCarrierService.RegisterType` 使用未绑定的 ID 服务，Tag 也无法发号。
+
+[运行时装配](../../Assets/NexusFramework.ECS/ECSRuntimeService.cs)只在非 `Architecture` 宿主上使用 ECS 已有的 Core 友元权限，为同一宿主的配对 Carrier、Tag 声明绑定域。仍要求默认 `IDService`，不替换已有授权，不把授权对象交给外部。World 构造或绑定失败时撤销局部授权；正常关闭及已启动组件回滚在 Runtime 反初始化时撤销。这个组合只收集这两个消费者；另有保留域的宿主应使用 `Architecture` 统一装配，不能假定仅有 `IArchitecture` 就能枚举全部组件。
+
+外部宿主按 `IIDModel → IDModel`、`IMMCUtility → MMCUtility`、`IIDService → IDService`、`ECSRuntimeService → runtime`、`ICarrierService → new ECSCarrierService(runtime)`、`ITagService → new ECSTagService(runtime)` 注册。开始初始化前先关联全部所有者，逐个标记当前组件并调用 `ICanInit.Init`，逆序清理成功启动者。正常关闭先执行登记的准备动作，启动失败则跳过；排空关闭请求前先摘下待办，避免准备阶段的嵌套通知再次关闭。
+
+[ExternalEcsHostTests](../../Assets/Tests/ECSExternalHost/ExternalEcsHostTests.cs) 独立 asmdef `ExternalHost.Tests`，不是 Core 或 ECS 友元。补齐 `Unity.Collections` 引用后，[T025 主树联验](../tests/T025-p004-binding-cue-bridge.md) 下列三例 3/3 通过，另有 `LegacyOverrideStillReceivesAcceptedFrameEvents` 通过；独立包复验须另复制 `Assets/Tests/ECSExternalHost` 整目录，保留 asmdef，不并入 `NexusFramework.ECS.Tests`。夹具只实现验证所需的协调流程，不是通用宿主实现。
+
+| 用例 | 应观察到的结果 |
+|---|---|
+| `ExternalCoordinatorDrainsPublicationBeforeShutdown` | 注册类型成功，外部直写保留域被拒；创建回执请求关闭，新提交拒绝，后续回执读到 Tag，保护事件先于准备和清理，未发布项取消，不开新帧，成功动作一次。 |
+| `ExternalHostWithoutCoordinatorFailsBeforeStartingWorld` | 配对组合缺协调器，初始化明确失败，不进入 World 创建。 |
+| `ExternalStartupRollbackSkipsPreparationAndRevokesDomains` | 启动后注入故障，只反初始化，不运行正常准备；旧 ID 服务不可写，Runtime 不能开帧。 |
+
+本次只做离线编译，不计入下列历史 XML，不据此退役协调接口。
+
+### 历史独立工程记录
+
+2026-12-12，`f52c54c` 加工作区，Windows Unity `2022.3.62f2c1`。保留 `IArchitectureLifecycleCoordinator`：工厂仍以它检查保护状态并请求关闭，ECS 和 Config 仍对显式重实现及非默认宿主按接口派发。新宿主优先继承 `Architecture`，不要为了迁移而空实现旧接口。只实现 `IArchitecture` 的 Config 宿主可正常读表，但需自行避开整包处理中清理；ECS 不接受无协调能力的宿主。自建 ECS 协调器还须实现按组件判断初始化和反初始化、正常关闭准备、过渡状态、嵌套执行与通知保护以及保护事件派发，不能照抄只覆盖 Config 的测试替身。
+
+**缺口和修复。** 将 `git archive core-v2.1.2 Assets/NexusFramework` 的历史 Core 与当前 ECS 作为两个本地包安装，`ECSRuntimeService.cs` 报 CS1061（缺少 `RunExtensionExecution`、`RegisterComponentShutdownPreparation` 等）。工作区不再复用该标签版本：Core 暂标 `2.1.3-pre.1`，ECS、GAS 的 Core 依赖同步；不表示已发布或 UPM 会拒绝宿主强制覆盖版本。Config 首轮缺正式导出夹具，47/48，唯一失败还硬编码了 `Assets/ConfigDemo`；测试改用资源逻辑路径，仍须提供两份正式 JSON，不跳过缺文件。
+
+**复验。** 每行单独建空目录，仅复制 `ProjectSettings/ProjectVersion.txt`，创建 `Assets` 与 `Packages/manifest.json`，`dependencies` 从 `com.unity.test-framework: 1.1.33` 开始。包目录复制到临时工程 `Local`，按包名在 manifest 显式添加 `file:../Local/<目录名>`。不带入原工程 Library、锁文件或其他测试。执行 `Unity.exe -projectPath <临时工程绝对路径> -batchmode -disableManagedDebugger -runTests -testPlatform EditMode -testResults <独立XML> -logFile <独立日志>`；分别检查 XML 和退出码。
+
+| 宿主 | 输入 | EditMode XML |
+|---|---|---|
+| Core-only 本地 UPM | `NexusFramework` 包，复制 `Assets/Tests/Core`；以 ConfigDataPacks 的测试 asmdef 为模板，名改 `NexusFramework.Tests`，引用仅 `NexusFramework` 和两个 Unity TestRunner | `CoreFinal.xml` 309/309，进程 0 |
+| Core 非友元消费 | 同上改名 `Clean.Consumer`，不复制 `IDServiceTests.cs`、`CarrierTypeDomainTests.cs` 和依赖其夹具的 `ArchitectureFactoryTests.cs` | `PublicFinal.xml` 235/235，是子集，不累加 |
+| Core + ECS 本地 UPM | 两包 `NexusFramework`、`NexusFramework.ECS`，复制 `Assets/Tests/ECSCarrier` 含原 asmdef；Test Framework 实际解析 1.4.6 | `ECSVerify.xml` 56/56，含 `LegacyOverrideStillReceivesAcceptedFrameEvents` |
+| Core + Config 源码 | 两个源码目录及 `Tests/ConfigDataPacks` 原样放入 Assets；Luban 用锁定提交 `061314200e` 的缓存包副本作为本地依赖，另将 `Assets/ConfigDemo/Resources/DataPacks/{core,com.nexus.resources}/tbconfigdemoprobe.json` 复制到 `Assets/Resources/DataPacks` 下相同包目录 | `ConfigFinal.xml` 48/48，进程 0；含默认、自定义、非 Architecture 无协调器及外部协调器整包关闭 |
+
+非友元和 ECS 首次完整 XML 已写出，但 Unity 退出阶段超过 360 秒，单独复跑 `PublicRetry.xml`、`ECSRetry.xml` 用例数与结果相同；不按进程正常退出签收。ECS 仅实测派生宿主重实现接口，不等同于独立实现 `IArchitecture` 的 ECS 宿主。[后续独立宿主复验](../tests/gas-config-onboarding-official.md) 中，原非友元和 ECS 宿主加 `-nographics` 仍在 XML 写出后退出超时。GAS 本地包配合 Config 和适配层源码已通过生成及常规测试；未测远程注册表、独立 Config UPM、旧二进制或 Player。

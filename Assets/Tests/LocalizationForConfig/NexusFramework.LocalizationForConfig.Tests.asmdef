@@ -1,0 +1,24 @@
+{
+    "name": "NexusFramework.LocalizationForConfig.Tests",
+    "rootNamespace": "NexusFramework.LocalizationForConfig.Tests",
+    "references": [
+        "NexusFramework",
+        "NexusFramework.Config",
+        "NexusFramework.Localization",
+        "NexusFramework.LocalizationForConfig",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Luban.Runtime"
+    ],
+    "autoReferenced": false,
+    "includePlatforms": [
+        "Editor"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ]
+}

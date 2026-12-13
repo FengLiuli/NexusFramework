@@ -1,5 +1,55 @@
 [
   {
+    "ID": 1004,
+    "Name": "测试-日志",
+    "Desc": "验证技能激活链路",
+    "Cost": 0,
+    "CdEffect": 0,
+    "Cd": 0,
+    "AssetTags": [],
+    "ActivationOwnedTags": [],
+    "AbilityLogic": {
+      "$type": "ALDebugLog",
+      "Param": {
+        "Value": "hello from ability"
+      }
+    }
+  },
+  {
+    "ID": 1005,
+    "Name": "测试-施加效果",
+    "Desc": "对自身施加 GE 1002",
+    "Cost": 0,
+    "CdEffect": 0,
+    "Cd": 0,
+    "AssetTags": [],
+    "ActivationOwnedTags": [],
+    "AbilityLogic": {
+      "$type": "ALApplyEffect",
+      "Param": {
+        "IDs": [
+          1002
+        ]
+      }
+    }
+  },
+  {
+    "ID": 1006,
+    "Name": "测试-时间轴",
+    "Desc": "驱动 10001 号时间轴",
+    "Cost": 0,
+    "CdEffect": 0,
+    "Cd": 0,
+    "AssetTags": [],
+    "ActivationOwnedTags": [],
+    "AbilityLogic": {
+      "$type": "ALTimeline",
+      "Param": {
+        "ID": 10001
+      }
+    }
+  },
+  {
     "ID": 1001,
     "Name": "定点移动",
     "Desc": "移动到指定位置",
@@ -44,66 +94,6 @@
     "ActivationOwnedTags": [],
     "AbilityLogic": {
       "$type": "ALUnitRotateByDrag",
-      "Param": {}
-    }
-  },
-  {
-    "ID": 2001,
-    "Name": "开火",
-    "Desc": "",
-    "Cost": 0,
-    "CdEffect": 0,
-    "Cd": 0,
-    "AssetTags": [],
-    "ActivationOwnedTags": [],
-    "AbilityLogic": {
-      "$type": "ALFire",
-      "Param": {
-        "Value": "测试飞弹"
-      }
-    }
-  },
-  {
-    "ID": 2002,
-    "Name": "自动开火",
-    "Desc": "",
-    "Cost": 0,
-    "CdEffect": 0,
-    "Cd": 0,
-    "AssetTags": [],
-    "ActivationOwnedTags": [],
-    "AbilityLogic": {
-      "$type": "ALWeaponAutoFire",
-      "Param": {
-        "Value": "测试飞弹"
-      }
-    }
-  },
-  {
-    "ID": 2003,
-    "Name": "手动瞄准",
-    "Desc": "",
-    "Cost": 0,
-    "CdEffect": 0,
-    "Cd": 0,
-    "AssetTags": [],
-    "ActivationOwnedTags": [],
-    "AbilityLogic": {
-      "$type": "ALWeaponCursorAim",
-      "Param": {}
-    }
-  },
-  {
-    "ID": 2004,
-    "Name": "锁定目标",
-    "Desc": "",
-    "Cost": 0,
-    "CdEffect": 0,
-    "Cd": 0,
-    "AssetTags": [],
-    "ActivationOwnedTags": [],
-    "AbilityLogic": {
-      "$type": "ALWeaponLockTarget",
       "Param": {}
     }
   }

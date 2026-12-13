@@ -30,8 +30,10 @@ namespace NexusFramework.Config.Tests
         {
             foreach (var pack in new[] { sBase, sOverlay })
             {
-                var resourceFile = Path.Combine(Application.dataPath, "ConfigDemo/Resources/DataPacks", pack.Value, TableName + ".json");
-                Write(pack, TableName, File.ReadAllText(resourceFile));
+                var path = $"DataPacks/{pack.Value}/{TableName}";
+                var export = Resources.Load<TextAsset>(path);
+                Assert.That(export, Is.Not.Null, $"Missing formal demo export: Resources/{path}.json");
+                Write(pack, TableName, export.text);
             }
             var files = new FileDataPackSource(mRoot);
             var resources = new ResourcesDataPackSource();

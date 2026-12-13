@@ -1,0 +1,19 @@
+{
+    "name": "NexusFramework.LocalizationForConfig",
+    "rootNamespace": "NexusFramework.LocalizationForConfig",
+    "references": [
+        "NexusFramework",
+        "NexusFramework.Config",
+        "NexusFramework.Localization"
+    ],
+    "defineConstraints": ["NF_CONFIG_AVAILABLE"],
+    "versionDefines": [
+        {
+            "name": "com.nexusframework.config",
+            "expression": "",
+            "define": "NF_CONFIG_AVAILABLE"
+        }
+    ],
+    "autoReferenced": false,
+    "noEngineReferences": true
+}

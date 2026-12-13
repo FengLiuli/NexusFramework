@@ -1,8 +1,8 @@
 # NexusFramework GAS
 
-最后编辑版本：2.1.2
+最后编辑版本：2.2.0
 
-**2.1.2 包含不兼容的 API 变更。** 现行示例见 [GAS 指南](https://github.com/FengLiuli/NexusFramework/blob/gas-v2.1.2/docs/guides/G003-gas-quickstart.md)。本页的旧 API 示例仅为 2.1.0 历史参考。
+**从旧版升级时请核对 API 迁移说明。** 现行示例见 [GAS 指南](https://github.com/FengLiuli/NexusFramework/blob/gas-v2.2.0/docs/guides/G003-gas-quickstart.md)。本页的旧 API 示例仅为 2.1.0 历史参考。
 
 **从 2.0.0 升级需迁移公共 API，并将 Core 同步升级到 2.1.0。** 参见 [2.1.0 变更日志](./CHANGELOG.md)。
 
@@ -17,9 +17,9 @@
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.1.2",
-    "com.nexusframework.ecs": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.ECS#ecs-v0.1.0-pre.1",
-    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.1.2"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.2.0",
+    "com.nexusframework.ecs": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.ECS#ecs-v0.2.0-pre.1",
+    "com.nexusframework.gas": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.GAS#gas-v2.2.0"
   }
 }
 ```
@@ -213,10 +213,10 @@ public sealed class GasQuickStart : MonoBehaviour
 ## 文档与链接
 
 - [CHANGELOG.md](./CHANGELOG.md)
-- [GAS 运行时设计](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D011-gas-runtime.md)
-- [GAS 接入指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G003-gas-quickstart.md)
-- [Luban 配置指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G004-luban-workflow.md)
-- [UPM 包与发布设计](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)
+- [GAS 运行时设计](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D011-gas-runtime.md)
+- [GAS 接入指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/guides/G003-gas-quickstart.md)
+- [Luban 配置指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/guides/G004-luban-workflow.md)
+- [UPM 包与发布设计](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D013-package-release.md)
 
 ## 过渡 API
 

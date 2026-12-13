@@ -15,7 +15,7 @@ namespace NexusFramework.GAS.ECS
 
         public IArchitecture Architecture { get; set; }
         internal IAbilityConfigProvider ConfigProvider => _worldContext?.ConfigProvider;
-        internal IGASEntityResolver TargetResolver => _worldContext?.TargetResolver;
+        protected internal IGASEntityResolver TargetResolver => _worldContext?.TargetResolver;
 
         protected AbilityLogicBase(Entity ability, IArchitecture architecture)
             : this(ability, architecture.GetService<IAbilityWorldService>()?.EntityManager

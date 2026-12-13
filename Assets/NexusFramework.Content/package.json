@@ -1,0 +1,11 @@
+{
+  "name": "com.nexusframework.content",
+  "version": "0.1.0-pre.1",
+  "displayName": "NexusFramework Content",
+  "description": "Local content packs, SDK contracts, localization and optional Config integration for Unity.",
+  "unity": "2022.3",
+  "unityRelease": "0f1",
+  "dependencies": {
+    "com.nexusframework.core": "2.2.0"
+  }
+}

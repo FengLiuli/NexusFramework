@@ -179,7 +179,7 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (_tables == null) return null;");
                 writer.WriteLine("");
-                writer.WriteLine("var data = Tables.TbgameplayEffect.Get(id);");
+                writer.WriteLine("var data = Tables.TbgameplayEffect.GetOrDefault(id);");
                 writer.WriteLine("if (data == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -315,6 +315,8 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("{");
                 writer.Indent++;
                 writer.WriteLine("var info = data.Modifiers[i];");
+                writer.WriteLine("var mmc = info.Mmc == 0 && !Tables.Tbmmc.DataMap.ContainsKey(0) ? new ECS.MMCConfig() : GetMmcConfig(info.Mmc);");
+                writer.WriteLine("if (mmc == null) return Array.Empty<GameplayEffectComponentConfig>();");
                 writer.WriteLine("modifierSettings[i] = new ModifierSetting");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -322,7 +324,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("AttrCode = info.Attribute,");
                 writer.WriteLine("Magnitude = info.Magnitude,");
                 writer.WriteLine("Operation = (GEOperation)info.Operation,");
-                writer.WriteLine("MMC = GetMmcConfig(info.Mmc)");
+                writer.WriteLine("MMC = mmc");
                 writer.Indent--;
                 writer.WriteLine("};");
                 writer.Indent--;
@@ -349,7 +351,10 @@ namespace NexusFramework.GAS.Editor
                     writer.Indent++;
                     writer.WriteLine($"var cues = new ECS.GameplayCueConfig[data.{field}.Count];");
                     writer.WriteLine($"for (var i = 0; i < data.{field}.Count; i++)");
+                    writer.WriteLine("{");
                     writer.WriteLine($"    cues[i] = GetCueConfig(data.{field}[i]);");
+                    writer.WriteLine("    if (cues[i] == null) return Array.Empty<GameplayEffectComponentConfig>();");
+                    writer.WriteLine("}");
                     writer.WriteLine($"configs.Add(new {confType} {{ cues = cues }});");
                     writer.Indent--;
                     writer.WriteLine("}");
@@ -425,7 +430,7 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (_tables == null) return null;");
                 writer.WriteLine("");
-                writer.WriteLine("var data = Tables.Tbability.Get(id);");
+                writer.WriteLine("var data = Tables.Tbability.GetOrDefault(id);");
                 writer.WriteLine("if (data == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -445,8 +450,11 @@ namespace NexusFramework.GAS.Editor
                 // Cost
                 writer.WriteLine("// cost");
                 writer.WriteLine("if (data.Cost != 0)");
-                writer.WriteLine("    configs.Add(new ConfAbilityCost");
-                writer.WriteLine("    { CostComponentConfigs = GetEffectConfig(data.Cost) });");
+                writer.WriteLine("{");
+                writer.WriteLine("    var cost = GetEffectConfig(data.Cost);");
+                writer.WriteLine("    if (cost == null || cost.Length == 0) return Array.Empty<AbilityComponentConfig>();");
+                writer.WriteLine("    configs.Add(new ConfAbilityCost { CostComponentConfigs = cost });");
+                writer.WriteLine("}");
                 writer.WriteLine("");
 
                 // Cooldown
@@ -585,7 +593,7 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (_tables == null) return null;");
                 writer.WriteLine("");
-                writer.WriteLine("var data = Tables.TbgameplayCue.Get(id);");
+                writer.WriteLine("var data = Tables.TbgameplayCue.GetOrDefault(id);");
                 writer.WriteLine("if (data == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -607,6 +615,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("");
 
                 writer.WriteLine("var param = CreateCueParam(data.CueLogic);");
+                writer.WriteLine("if (param == null) return null;");
                 writer.WriteLine("");
 
                 writer.WriteLine("(int[] all, int[] any, int[] none) ParseTagRequirement(cfg.TagRequirementData? requirement)");
@@ -654,25 +663,27 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (_tables == null) return new ECS.MMCConfig();");
                 writer.WriteLine("");
-                writer.WriteLine("var data = Tables.Tbmmc.Get(id);");
+                writer.WriteLine("var data = Tables.Tbmmc.GetOrDefault(id);");
                 writer.WriteLine("if (data == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
                 writer.WriteLine("Debug.LogError($\"[LubanConfigLoader] MMC_ID:{id} 不存在.\");");
-                writer.WriteLine("return new ECS.MMCConfig();");
+                writer.WriteLine("return null;");
                 writer.Indent--;
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
                 writer.WriteLine("var mmcTypeName = data.MmcLogic.GetType().Name;");
                 writer.WriteLine("var mmcLogicType = GasMmcHelper.GetMmcType(mmcTypeName);");
+                writer.WriteLine("var param = CreateMmcParam(data.MmcLogic);");
+                writer.WriteLine("if (mmcLogicType == null || param == null) return null;");
                 writer.WriteLine("");
 
                 writer.WriteLine("return new ECS.MMCConfig");
                 writer.WriteLine("{");
                 writer.Indent++;
-                writer.WriteLine("MmcType = mmcLogicType ?? typeof(ECS.MMCNone),");
-                writer.WriteLine("MmcParameter = CreateMmcParam(data.MmcLogic)");
+                writer.WriteLine("MmcType = mmcLogicType,");
+                writer.WriteLine("MmcParameter = param");
                 writer.Indent--;
                 writer.WriteLine("};");
             }
@@ -694,7 +705,7 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (_tables == null) return (Array.Empty<int>(), Array.Empty<object>(), Array.Empty<AbilityComponentConfig[]>(), 0);");
                 writer.WriteLine("");
-                writer.WriteLine("var data = Tables.Tbasc.Get(id);");
+                writer.WriteLine("var data = Tables.Tbasc.GetOrDefault(id);");
                 writer.WriteLine("if (data == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -836,6 +847,12 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
+                writer.WriteLine("foreach (var row in Tables.TbgameplayCue.DataList)");
+                writer.WriteLine("    if (CreateCueParam(row.CueLogic) == null) problems.Add($\"Cue {row.ID}: invalid CueLogic.Param.\");");
+                writer.WriteLine("foreach (var row in Tables.Tbmmc.DataList)");
+                writer.WriteLine("    if (CreateMmcParam(row.MmcLogic) == null) problems.Add($\"MMC {row.ID}: invalid MmcLogic.Param.\");");
+                writer.WriteLine("foreach (var row in Tables.TbtimelineAbility.DataList)");
+                writer.WriteLine("    if (GetTimelineAbilityParam(row.ID) == null) problems.Add($\"Timeline {row.ID}: invalid Task.Param.\");");
                 writer.WriteLine("return problems;");
             }
             writer.Indent--;
@@ -869,6 +886,8 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("foreach (var cfgClip in cfgTrack.TaskClips)");
                 writer.WriteLine("{");
                 writer.Indent++;
+                writer.WriteLine("var parameter = CreateAbilityTaskParam(cfgClip.Task);");
+                writer.WriteLine("if (parameter == null) return null;");
                 writer.WriteLine("track.TaskClips.Add(new TaskClipData");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -876,7 +895,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("StartTime = cfgClip.StartTime,");
                 writer.WriteLine("EndTime = cfgClip.EndTime,");
                 writer.WriteLine("TaskType = cfgClip.Task?.GetType().Name,");
-                writer.WriteLine("Parameter = CreateAbilityTaskParam(cfgClip.Task)");
+                writer.WriteLine("Parameter = parameter");
                 writer.Indent--;
                 writer.WriteLine("});");
                 writer.Indent--;
@@ -1060,6 +1079,7 @@ namespace NexusFramework.GAS.Editor
                 writer.Indent++;
                 writer.WriteLine("var cueTypeName = data.CueLogic.GetType().Name;");
                 writer.WriteLine("var param = CreateCueParam(data.CueLogic);");
+                writer.WriteLine("if (param == null) continue;");
                 writer.WriteLine("");
                 writer.WriteLine("int[] FlattenTags(cfg.TagRequirementData? req)");
                 writer.WriteLine("{");
@@ -1102,6 +1122,7 @@ namespace NexusFramework.GAS.Editor
                 writer.Indent++;
                 writer.WriteLine("var mmcTypeName = data.MmcLogic.GetType().Name;");
                 writer.WriteLine("var param = CreateMmcParam(data.MmcLogic);");
+                writer.WriteLine("if (param == null) continue;");
                 writer.WriteLine("mmcs[data.ID] = new MMCConfig");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -1169,9 +1190,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("");
 
                 // 新表将业务字段放在 Param，旧表可能直接平铺在逻辑行上。
-                writer.WriteLine("var field = logicData.GetType().GetField(\"Param\");");
-                writer.WriteLine("var source = field == null ? logicData : field.GetValue(logicData);");
-                writer.WriteLine("return XParamFiller.Fill(param, source) ? param : null;");
+                writer.WriteLine("return XParamFiller.FillLogicParam(param, logicData);");
             }
             writer.Indent--;
             writer.WriteLine("}");
@@ -1203,10 +1222,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
-                writer.WriteLine("XParamFiller.Fill(param, cueData);");
-                writer.WriteLine("");
-
-                writer.WriteLine("return param;");
+                writer.WriteLine("return XParamFiller.FillLogicParam(param, cueData);");
             }
             writer.Indent--;
             writer.WriteLine("}");
@@ -1238,10 +1254,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
-                writer.WriteLine("XParamFiller.Fill(param, mmcData);");
-                writer.WriteLine("");
-
-                writer.WriteLine("return param;");
+                writer.WriteLine("return XParamFiller.FillLogicParam(param, mmcData);");
             }
             writer.Indent--;
             writer.WriteLine("}");
@@ -1273,10 +1286,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
-                writer.WriteLine("XParamFiller.Fill(param, taskData);");
-                writer.WriteLine("");
-
-                writer.WriteLine("return param;");
+                writer.WriteLine("return XParamFiller.FillLogicParam(param, taskData);");
             }
             writer.Indent--;
             writer.WriteLine("}");
