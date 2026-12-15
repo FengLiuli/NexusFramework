@@ -13,6 +13,7 @@ using UnityEngine;
 
 namespace NexusFramework.GasConfigOnboarding.Tests
 {
+    /// <summary>验证数据包向生产宿主交付角色与属性集时的启动边界。</summary>
     public sealed class GasConfigOnboardingTests
     {
         private const string AscTable = "tbgasonboardingascs";
@@ -67,20 +68,28 @@ namespace NexusFramework.GasConfigOnboarding.Tests
             Assert.That(diagnostic.RowKey, Is.EqualTo("core:gas.attrset.missing"));
         }
 
+        /// <summary>启动后禁止补装属性集；即使单独提交引用该集合的角色，也不能创建缺失属性的根。</summary>
         [Test]
         public void SameHostRegistrationAfterInitializeDoesNotInstallConfiguredAttributes()
         {
             using var gas = new GasHost();
             gas.Initialize();
             var setup = ReadActor(RegisterTables(gas.GetModel<TableModel>(), overlay: true), ScoutKey);
-            Install(gas.GetModel<ConfigModel>(), setup);
+            var model = gas.GetModel<ConfigModel>();
+            Assert.Throws<InvalidOperationException>(() => Install(model, setup));
+            Assert.That(model.GetAttrSetDef(RuntimeSetId), Is.Null);
+            Assert.That(model.GetAscConfig(RuntimeAscId), Is.Null);
 
-            var actor = SpawnAndPublish(gas);
-
-            // ASC 仍会按需查询；属性集只在 OnInitialized 安装。
-            Assert.That(gas.TryGetGASLevel(actor, out var level), Is.True);
-            Assert.That(level, Is.EqualTo(7));
-            Assert.That(gas.TryGetAttribute(actor, VitalsCode, HealthCode, out _), Is.False);
+            // 运行时仍能登记 ASC，但没有安装属性集的 World 不得接受该定义。
+            model.RegisterAscConfig(RuntimeAscId, setup.Asc);
+            var carriers = gas.GetService<ICarrierService>();
+            Assert.That(carriers.RegisterType(ActorType), Is.Positive);
+            Assert.That(gas.TryBeginFrame(), Is.True);
+            var before = carriers.TotalCarrierCount;
+            Assert.That(gas.RequestCreateGASCarrier(ActorType, RuntimeAscId).State, Is.EqualTo(CarrierBatchState.Rejected));
+            gas.EndFrame(0f);
+            Assert.That(gas.TryBeginFrame(), Is.True);
+            Assert.That(carriers.TotalCarrierCount, Is.EqualTo(before));
         }
 
         private static TableModel RegisterTables(TableModel tables, bool overlay)
