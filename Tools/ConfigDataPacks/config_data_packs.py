@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, mkstemp
+from unicodedata import category
 
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -72,9 +73,16 @@ def export(conf, target, output, code=False):
         raise BuildError(f"Luban export failed for {conf}:\n{result.stdout}{result.stderr}")
 
 
+def read_export(folder, name):
+    """读取指定的 Luban JSON 产物，返回来源路径和去掉 UTF-8 BOM 的文本。"""
+    path = folder / "data" / f"{name}.json"
+    return path, path.read_text(encoding="utf-8-sig")
+
+
 def keys(folder, name):
-    rows = json.loads((folder / "data" / f"{name}.json").read_text(encoding="utf-8-sig"))
-    return {row["ID"] for row in rows}
+    """返回供 diff 比较的 ID 集合，不在这里判断整批声明或覆盖关系。"""
+    _, text = read_export(folder, name)
+    return {row["ID"] for row in json.loads(text)}
 
 
 def diff_tables(base, candidate, before, after):
@@ -131,14 +139,20 @@ def safe_destination(root, path):
     return target
 
 
+def is_pack_id(name):
+    """与运行时一致地识别 core 或最长 64 个字符的 ASCII 点分来源名。"""
+    return isinstance(name, str) and (name == "core" or (
+        len(name) <= 64 and "." in name and all(DATA_NAME.fullmatch(part) for part in name.split("."))))
+
+
 def validate_packs(packs):
+    """确保声明非空、来源唯一、优先级为升序 Int32；失败抛出 BuildError。"""
     ids, last = set(), None
     if not packs:
         raise BuildError("At least one pack is required.")
     for pack in packs:
         name, priority = pack["id"], pack["priority"]
-        if (name != "core" and (len(name) > 64 or "." not in name or
-                                not all(DATA_NAME.fullmatch(part) for part in name.split(".")))) or name in ids:
+        if not is_pack_id(name) or name in ids:
             raise BuildError(f"Invalid or duplicate pack ID: {name}.")
         if type(priority) is not int or not -(2 ** 31) <= priority < 2 ** 31 or (last is not None and priority < last):
             raise BuildError(f"Invalid or out-of-order priority for {name}: {priority}.")
@@ -146,7 +160,62 @@ def validate_packs(packs):
         last = priority
 
 
+def get_row_owner(key):
+    """从合法完整键取命名空间，不修剪或归一化；键非法时返回 None。"""
+    if not isinstance(key, str):
+        return None
+    owner, _, local = key.partition(":")
+    if not is_pack_id(owner) or not local:
+        return None
+    # .NET 的 IsWhiteSpace 由分隔符与少量控制字符组成，后者已由 Cc 覆盖。
+    # 保留其他 Unicode 类别，不使用 islower 或 isspace 扩大禁止范围。
+    if any(c == ":" or category(c) in {"Cc", "Zs", "Zl", "Zp", "Lu", "Lt"} for c in local):
+        return None
+    return owner
+
+
+def preflight_rows(packs, schemas, folders):
+    """检查顺序合并所需的行键契约，返回原始导出文本；首错抛出 BuildError。"""
+    registered, tables, exports = set(), {}, {}
+    for pack, (_, specs), folder in zip(packs, schemas, folders):
+        pack_id = pack["id"]
+        registered.add(pack_id)
+        for name in sorted(specs):
+            context = f"Pack '{pack_id}', table '{name}', export '{folder / 'data' / (name + '.json')}'"
+            try:
+                _, text = read_export(folder, name)
+                rows = json.loads(text)
+            except (OSError, ValueError) as error:
+                raise BuildError(f"{context}: cannot read exported row array: {error}") from error
+            if not isinstance(rows, list):
+                raise BuildError(f"{context}: exported table data must be a JSON array.")
+
+            existing = tables.setdefault(name, set())
+            pending = set()
+            for index, row in enumerate(rows, 1):
+                key = row.get("ID") if isinstance(row, dict) else None
+                owner = get_row_owner(key)
+                if owner is None:
+                    reason = "Invalid row key"
+                elif key in pending:
+                    reason = "Duplicate row key"
+                elif owner not in registered:
+                    reason = "Unknown row namespace"
+                elif owner != pack_id and key not in existing:
+                    reason = "An existing foreign row is required for an override"
+                else:
+                    pending.add(key)
+                    continue
+                raise BuildError(f"{context}, row {index} (ID={key!r}): {reason}.")
+
+            # 仅已通过的同表键可作为外来源覆盖目标；废除行仍保留键供后续恢复。
+            existing.update(pending)
+            exports[pack_id, name] = text
+    return exports
+
+
 def collect(project, config_root, work, include_overlays):
+    """在临时目录生成真实产物，检验 Schema 和顺序行键后才构造输出内容。"""
     packs = project["packs"]
     validate_packs(packs)
     target = project.get("target", "client")
@@ -167,6 +236,7 @@ def collect(project, config_root, work, include_overlays):
             report = diff_tables(base_specs, specs, folders[0], folders[index])
             raise BuildError(f"Incompatible overlay {packs[index]['id']}:\n" + json.dumps(report, indent=2))
 
+    exports = preflight_rows(packs, schemas, folders)
     code_dir, data_dir = Path(project["codeDir"]), Path(project["dataDir"])
     code = {p.name: p for p in (folders[0] / "code").glob("*.cs")}
     expected = {f"{base_schema['manager']}.cs", *(f"{t['name']}.cs" for t in base_schema["tables"]),
@@ -174,10 +244,10 @@ def collect(project, config_root, work, include_overlays):
     if code.keys() != expected or ENTRY_FILE in code:
         raise BuildError("Generated C# filenames do not match the declared Config schema.")
     assets = {code_dir / name: source.read_text(encoding="utf-8-sig") for name, source in code.items()}
-    for pack, (_, specs), folder in zip(packs, schemas, folders):
+    for pack, (_, specs) in zip(packs, schemas):
         for name in specs:
             filename = f"{name}.json"
-            assets[data_dir / pack["id"] / filename] = (folder / "data" / filename).read_text(encoding="utf-8-sig")
+            assets[data_dir / pack["id"] / filename] = exports[pack["id"], name]
     assets[code_dir / ENTRY_FILE] = emit_registration(base_schema["topModule"],
         [(pack, specs) for pack, (_, specs) in zip(packs, schemas)], include_overlays)
     return assets
@@ -232,6 +302,7 @@ def publish(outputs):
 
 
 def sync(project, config_root, output_root, *, check=False, fixture=False):
+    """统一生成或只读检查项目产物；结构预检失败时不制定或发布输出计划。"""
     root = output_root.resolve()
     with TemporaryDirectory(prefix="nf-config-build-") as directory:
         assets = collect(project, config_root, Path(directory), not fixture)
@@ -258,9 +329,11 @@ def sync(project, config_root, output_root, *, check=False, fixture=False):
 
     stale = [path for path, text in outputs.items()
              if not path.exists() or path.read_text(encoding="utf-8-sig") != text]
-    if check and stale:
-        raise BuildError("Stale or missing outputs:\n" + "\n".join(str(path) for path in stale))
-    publish({path: outputs[path] for path in stale})
+    if check:
+        if stale:
+            raise BuildError("Stale or missing outputs:\n" + "\n".join(str(path) for path in stale))
+    else:
+        publish({path: outputs[path] for path in stale})
     print(f"Config outputs are up to date ({len(outputs)} files).")
 
 

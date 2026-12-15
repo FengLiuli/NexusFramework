@@ -10,4 +10,4 @@
 
 `DemoFireballLogic.ActivateAbility` 先运行现有 `TaskDoCost`，由原费用原型直接扣除 30 MP，再沿用 `ApplyEffectToOwner` 对自身施加 50 点火焰伤害。费用预检、属性事件和发布时序仍由生产框架负责；未改冷却或其他技能的行为。
 
-`EmberheartDemoRegressionTests` 通过 Unity 编辑器测试进入 Play Mode，打开真实场景，使用场景的现有入口及发布日志观察施法。另以真实 Demo 宿主验证法力不足时，即使请求受理，也不激活、不耗费、不自伤。对应 [独立验收记录](../tests/p004-emberheart-fireball.md)。
+`EmberheartDemoRegressionTests` 通过 Unity 编辑器测试进入 Play Mode，打开真实场景，使用场景的现有入口及发布日志观察施法。另以真实 Demo 宿主验证法力不足时，即使请求受理，也不激活、不耗费、不自伤。对应 [T027 独立验收记录](../tests/T027-emberheart-fireball.md)。

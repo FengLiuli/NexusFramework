@@ -1,9 +1,16 @@
 # Changelog
 
-最后编辑版本：2.2.0
+最后编辑版本：2.2.1（候选）
 
 本文件记录 `com.nexusframework.gas` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
+
+## 2.2.1（候选，未发布）
+
+- 修正 JSON 禁用标签反转，与配套 ECS 一起修正技能互斥、打断、临时标签回收及宿主退出后的表现解绑。
+- 拒绝未知 ASC、缺失配置引用和不完整的技能逻辑；启动后不能补装标签层级或属性集定义。已入队请求使用提交时的配置副本。
+- 生产宿主按 `BattleTypes` 解析技能、任务、Cue、MMC 和目标捕获器。升级时请迁移依赖静态注册的 JSON/Luban 加载代码；无参加载器仍供旧工具使用。
+- 精确依赖 Core `2.2.0` 和 ECS `0.2.0-pre.2`。内置 Cue 的共用音源干扰、Prefab 跟随挂载与粒子根回收问题不在本补丁修复范围；GitHub HTTPS 安装和 IL2CPP 尚无通过证据。
 
 ## 2.2.0
 

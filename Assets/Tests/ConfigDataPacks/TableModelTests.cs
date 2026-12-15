@@ -452,6 +452,85 @@ namespace NexusFramework.Config.Tests
             Assert.That(source.Loads, Is.EqualTo(1));
         }
 
+        /// <summary>外部协调器在入口读取或取得保护作用域时重入，不得抢先占用 ID 或推进优先级。</summary>
+        [TestCase("closing")]
+        [TestCase("protect")]
+        public void ExternalCoordinatorCannotRegisterFromAnEntryCallback(string phase)
+        {
+            using var host = new CoordinatedExternalHost();
+            host.Initialize();
+            var model = host.GetModel<TableModel>();
+            var nestedSource = new ProbeSource((_, _) => Rows());
+            var declarationReads = 0;
+            var highPriority = new ProbeEntry(Entry("com.nested", 99, Table(ItemTable, sItems)), () => declarationReads++);
+            DataPackRegisterResult nested = null;
+            Action attempt = () => nested = model.RegisterDataPack(highPriority, nestedSource);
+            if (phase == "closing") host.OnReadClosing = attempt;
+            else host.OnEnterExecution = attempt;
+
+            var source = new ProbeSource((_, _) => Rows(Item(ItemKey, 12)));
+            var outer = model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems)), source);
+            AssertRejected(nested, DataPackDiagnosticCode.RegistrationInProgress);
+            Assert.That(declarationReads, Is.Zero);
+            Assert.That(nestedSource.Loads, Is.Zero);
+            Assert.That(outer.Accepted, Is.True, outer.Diagnostic?.Message);
+            Assert.That(outer.Tables.Single().Status, Is.EqualTo(DataPackTableStatus.Created));
+            Assert.That(source.Loads, Is.EqualTo(1));
+            Assert.That(model.RegisterDataPack(Entry("com.nested", 0, Table(ItemTable)), nestedSource).Tables.Single().Status,
+                Is.EqualTo(DataPackTableStatus.Merged));
+            Assert.That(host.HasProtectedExecution, Is.False);
+        }
+
+        /// <summary>协调器异常保持原异常，不变成表诊断；未受理的 ID 和优先级均可重新使用。</summary>
+        [TestCase("closing")]
+        [TestCase("protect")]
+        public void ExternalCoordinatorEntryExceptionDoesNotLeaveRegistrationGuardSet(string phase)
+        {
+            using var host = new CoordinatedExternalHost();
+            host.Initialize();
+            var model = host.GetModel<TableModel>();
+            var source = new ProbeSource((_, _) => Rows(Item(ItemKey, 12)));
+            var failure = new InvalidOperationException("Fixture coordinator failure.");
+            Action fail = () => throw failure;
+            if (phase == "closing") host.OnReadClosing = fail;
+            else host.OnEnterExecution = fail;
+            var declarationReads = 0;
+            var entry = new ProbeEntry(Entry("core", 99, Table(ItemTable, sItems)), () => declarationReads++);
+            Assert.That(Assert.Throws<InvalidOperationException>(() => model.RegisterDataPack(entry, source)), Is.SameAs(failure));
+            Assert.That(declarationReads, Is.Zero);
+            Assert.That(source.Loads, Is.Zero);
+            Assert.That(host.HasProtectedExecution, Is.False);
+            Assert.That(model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems)), source).Tables.Single().Status,
+                Is.EqualTo(DataPackTableStatus.Created));
+        }
+
+        /// <summary>取得保护作用域时已排队关闭，则不读声明，释放作用域后才执行关闭。</summary>
+        [Test]
+        public void ExternalCoordinatorClosingOnScopeEntryDoesNotAcceptNewWork()
+        {
+            using var host = new CoordinatedExternalHost();
+            host.Initialize();
+            var model = host.GetModel<TableModel>();
+            ShutdownRequest shutdown = null;
+            var queued = false;
+            host.AfterEnterExecution = () =>
+            {
+                shutdown = host.RequestShutdown();
+                queued = shutdown.State == ShutdownRequestState.Queued && !shutdown.IsCompleted;
+            };
+            var declarationReads = 0;
+            var entry = new ProbeEntry(Entry("core", 0, Table(ItemTable, sItems)), () => declarationReads++);
+            var source = new ProbeSource((_, _) => Rows(Item(ItemKey, 12)));
+            var result = model.RegisterDataPack(entry, source);
+            Assert.That(queued, Is.True);
+            Assert.That(shutdown.Success, Is.True);
+            Assert.That(host.State, Is.EqualTo(ArchitectureState.Shutdown));
+            Assert.That(host.HasProtectedExecution, Is.False);
+            AssertRejected(result, DataPackDiagnosticCode.NotInitialized);
+            Assert.That(declarationReads, Is.Zero);
+            Assert.That(source.Loads, Is.Zero);
+        }
+
         [Test]
         public void ExternalCoordinatorClosesOnlyAfterAllTablesSettle()
         {
@@ -527,6 +606,95 @@ namespace NexusFramework.Config.Tests
             Assert.That(failure.Code, Is.EqualTo(DataPackDiagnosticCode.InvalidColumnValue));
             Assert.That(failure.Column, Is.EqualTo("item_key"));
             Assert.That(Model.GetTable<EffectRow>(EffectTable).Get(EffectKey).Damage, Is.EqualTo(3));
+        }
+
+        /// <summary>十万行关闭后旧 reader 为空，且不再持有原字典；复用 Model 也不复活旧视图。</summary>
+        [Test]
+        public void RetainedReaderReleasesLargeStorageAcrossModelReuse()
+        {
+            const int rowCount = 100_000;
+            var model = Model;
+            var rows = new JSONArray();
+            for (var i = 0; i < rowCount; i++) rows.Add(Item("core:item." + i, i, i == 0));
+            Assert.That(Register("core", 0, ItemTable, sItems, rows).Status, Is.EqualTo(DataPackTableStatus.Created));
+            var reader = model.GetTable<ItemRow>(ItemTable);
+            Assert.That(reader.Count, Is.EqualTo(rowCount - 1));
+            Assert.That(reader.TotalCount, Is.EqualTo(rowCount));
+            Assert.That(reader.IsVoid("core:item.0"), Is.True);
+
+            // 捕获关闭前的引用，不依赖 GC、最终结算时间或固定私有字段名。
+            var fields = reader.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var populated = fields.Select(field => field.GetValue(reader)).OfType<System.Collections.IDictionary>()
+                .Single(dictionary => dictionary.Count == rowCount);
+            mMemory.SetTable(Id("core"), ItemTable, null);
+            mArchitecture.Shutdown();
+            Assert.That(reader.Count, Is.Zero);
+            Assert.That(reader.TotalCount, Is.Zero);
+            Assert.That(reader.Contains("core:item.1"), Is.False);
+            Assert.That(reader.IsVoid("core:item.0"), Is.False);
+            Assert.That(reader.TryGet("core:item.1", out var missing), Is.False);
+            Assert.That(missing, Is.Null);
+            Assert.That(reader.Get("core:item.1"), Is.Null);
+            var buffer = new List<ItemRow> { ItemRow.Deserialize(Item(ItemKey, 8)) };
+            reader.CopyRowsTo(buffer);
+            Assert.That(buffer, Is.Empty);
+
+            using var newHost = new ConfigTestArchitecture(mMemory, model);
+            newHost.Initialize();
+            mMemory.SetTable(Id("core"), ItemTable, Rows(Item(ItemKey, 77)));
+            Assert.That(model.RegisterDataPack(Entry("core", 0, Table(ItemTable, sItems))).Tables.Single().Status,
+                Is.EqualTo(DataPackTableStatus.Created));
+            var newReader = model.GetTable<ItemRow>(ItemTable);
+            Assert.That(newReader.Get(ItemKey).StackLimit, Is.EqualTo(77));
+            Assert.That(newReader, Is.Not.SameAs(reader));
+            Assert.That(reader.TotalCount, Is.Zero);
+            Assert.That(fields.Any(field => ReferenceEquals(field.GetValue(reader), populated)), Is.False,
+                "The old reader kept a strong reference to the dictionary that held 100,000 entries.");
+        }
+
+        /// <summary>查询和引用均记录实际/请求类型；同一错误去重，两种不同错误类型不合并。</summary>
+        [Test]
+        public void WrongRowTypesRemainDistinctInQueryDiagnostics()
+        {
+            Register("core", 0, ItemTable, sItems, Rows(Item(ItemKey, 12)));
+            var diagnostics = new List<DataPackDiagnostic>();
+            Assert.That(Model.GetTable<ItemRow>(ItemTable).Count, Is.EqualTo(1));
+            Assert.That(Model.TryResolveReference<ItemRow>(EffectTable, EffectKey, "item_key", ItemTable, ItemKey, out _), Is.True);
+            Model.CopyDiagnosticsTo(diagnostics);
+            Assert.That(diagnostics, Is.Empty);
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.That(Model.GetTable<EffectRow>(ItemTable), Is.Null);
+                Assert.That(Model.GetTable<string>(ItemTable), Is.Null);
+                Assert.That(Model.TryResolveReference<EffectRow>(EffectTable, EffectKey, "item_key", ItemTable, ItemKey, out _), Is.False);
+                Assert.That(Model.TryResolveReference<string>(EffectTable, EffectKey, "item_key", ItemTable, ItemKey, out _), Is.False);
+            }
+            Model.CopyDiagnosticsTo(diagnostics);
+            Assert.That(diagnostics.Count, Is.EqualTo(4));
+            // 基线没有新字段；反射使同一份测试可用于旧版红灯，不让编译错误冒充复现。
+            var requested = typeof(DataPackDiagnostic).GetProperty("RequestedRowType");
+            var actual = typeof(DataPackDiagnostic).GetProperty("ActualRowType");
+            Assert.That(requested, Is.Not.Null);
+            Assert.That(actual, Is.Not.Null);
+            foreach (var issue in diagnostics)
+            {
+                Assert.That(issue.Code, Is.EqualTo(DataPackDiagnosticCode.WrongRowType));
+                Assert.That(issue.TableName, Is.EqualTo(ItemTable));
+                Assert.That(actual.GetValue(issue), Is.EqualTo(typeof(ItemRow)));
+            }
+            var lookup = diagnostics.Where(issue => issue.SourceTableName == null).ToArray();
+            var references = diagnostics.Where(issue => issue.SourceTableName != null).ToArray();
+            Assert.That(lookup.Select(issue => requested.GetValue(issue)), Is.EquivalentTo(new[] { typeof(EffectRow), typeof(string) }));
+            Assert.That(references.Select(issue => requested.GetValue(issue)), Is.EquivalentTo(new[] { typeof(EffectRow), typeof(string) }));
+            foreach (var issue in references)
+            {
+                Assert.That(issue.SourceTableName, Is.EqualTo(EffectTable));
+                Assert.That(issue.SourceRowKey, Is.EqualTo(EffectKey));
+                Assert.That(issue.Column, Is.EqualTo("item_key"));
+                Assert.That(issue.RowKey, Is.EqualTo(ItemKey));
+            }
+            Model.CopyDiagnosticsTo(diagnostics);
+            Assert.That(diagnostics.Count, Is.EqualTo(4));
         }
 
         [Test]
@@ -697,21 +865,43 @@ namespace NexusFramework.Config.Tests
 
         private sealed class CoordinatedExternalHost : ExternalHost, IArchitectureLifecycleCoordinator
         {
+            private bool mClosing;
             private int mExecutionDepth;
             private Action mPendingShutdown;
-            public bool IsClosing { get; private set; }
+            internal Action OnReadClosing { get; set; }
+            internal Action OnEnterExecution { get; set; }
+            internal Action AfterEnterExecution { get; set; }
+
+            /// <summary>一次性回调允许真正进入嵌套注册而不让旧实现无限递归。</summary>
+            public bool IsClosing
+            {
+                get
+                {
+                    var callback = OnReadClosing;
+                    OnReadClosing = null;
+                    callback?.Invoke();
+                    return mClosing;
+                }
+            }
             public bool HasProtectedExecution => mExecutionDepth > 0;
 
+            /// <summary>分别注入取得作用域前和取得后、返回前的宿主行为。</summary>
             public IDisposable ProtectExecution()
             {
+                var before = OnEnterExecution;
+                OnEnterExecution = null;
+                before?.Invoke();
                 mExecutionDepth++;
+                var after = AfterEnterExecution;
+                AfterEnterExecution = null;
+                after?.Invoke();
                 return new ExecutionScope(this);
             }
 
             public ShutdownRequest RequestShutdown(Action onSuccessfulShutdown = null)
             {
-                if (IsClosing || State != ArchitectureState.Initialized) return ShutdownRequest.Rejected;
-                IsClosing = true;
+                if (mClosing || State != ArchitectureState.Initialized) return ShutdownRequest.Rejected;
+                mClosing = true;
                 if (!HasProtectedExecution) return ShutdownRequest.Completed(FinishShutdown(onSuccessfulShutdown));
                 var request = ShutdownRequest.CreateQueued(out var complete);
                 mPendingShutdown = () => complete(FinishShutdown(onSuccessfulShutdown));

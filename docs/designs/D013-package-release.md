@@ -13,8 +13,8 @@
 | 包 | 目录 | All 精确依赖 |
 |---|---|---|
 | `core` | `NexusFramework` | `2.2.0` |
-| `ecs` | `NexusFramework.ECS` | `0.2.0-pre.1` |
-| `gas` | `NexusFramework.GAS` | `2.2.0` |
+| `ecs` | `NexusFramework.ECS` | `0.2.0-pre.2`（候选） |
+| `gas` | `NexusFramework.GAS` | `2.2.1`（候选） |
 | `config` | `NexusFramework.Config` | `0.1.0-pre.1` |
 | `content` | `NexusFramework.Content` | `0.1.0-pre.1` |
 | `inventory` | `NexusFramework.Inventory` 或显式包目录 | `0.1.0-pre.1` |
@@ -50,6 +50,10 @@ python -I Tools/generate-upm-manifest.py all --inventory "D:/Deps/NexusFramework
 | `AllCache`：`all --inventory <独立库存包> --luban <缓存副本>` | All、六包、Luban 的 8 个直接条目均为 `local`、深度 0，路径和依赖逐项匹配；Entities 解析为 `1.3.15`。Inventory 直接引用独立工作树包；GAS.Config、LocalizationForConfig 均生成程序集。 | 同上，另在默认实时 Core 宿主创建容器、添加 2 件物品，用 `CopyItems`、`CopyByDefinition` 核对同一堆句柄。内存数据包登记属性集、属性、ASC 和 UI 表；`GasTableConfiguration.Read` 后 `TryGetAscId` 命中，`WideTableAdapter.Register` 后 `LocalizationCatalog.Get` 返回 `Apple`。`PROBE PASS`，退出码 0。 |
 
 本机证据根目录 `D:/NFupm-fib_sfpd`，含 `Content.log`、`AllCache.log` 及各工程 `Packages/packages-lock.json`、`Assets` 探针。Luban 为仓库 `Library/PackageCache/com.code-philosophy.luban@061314200e` 的 `1.2.0` 副本。默认 Git 片段另生成到 `AllGit`，远端 HEAD 与上文固定提交一致，但执行权限阻止该工程启动，**未验证 Unity 在线 Git 解析**。本轮不证明仅引用 All 单一路径即可安装、Inventory 能在 ECS 快照宿主运行、Player 构建或正式发布通过。
+
+## GAS 2.2.1 补丁候选
+
+GAS `2.2.1` 精确依赖 ECS `0.2.0-pre.2` 和 Core `2.2.0`。GAS 与 ECS 配套更新，因为技能标签、关闭清理和配置隔离涉及两包；Core、独立 Config 和 Content 不升版。All 只同步工作区的精确依赖，不随本补丁发布。`gas-v2.2.1` 与 `ecs-v0.2.0-pre.2` 是拟用标签，现有标签保持原样。此补丁收紧已接受的配置并改变生产类型注册范围，升级时按 [G001](../guides/G001-install-and-release.md#install) 迁移，而不是将两个版本的包互换。
 
 ## 历史版本记录
 

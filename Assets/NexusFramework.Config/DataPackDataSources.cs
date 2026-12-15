@@ -73,7 +73,7 @@ namespace NexusFramework.Config
 
         /// <summary>
         /// 读取 <c>{rootDirectory}/{packId}/{dataName}.json</c>；仅缺文件或目录时返回 CLR null。
-        /// 权限、其他 I/O 及格式错误由注册入口诊断为加载失败，不回退到其他数据源。
+        /// 严格解码 UTF-8 或由 BOM 指定的 Unicode 编码；权限、其他 I/O 和格式错误由注册入口诊断为加载失败。
         /// </summary>
         public JSONNode Load(DataPackId packId, string dataName)
         {
@@ -82,152 +82,11 @@ namespace NexusFramework.Config
             string text;
             try
             {
-                text = File.ReadAllText(path);
+                text = DataPackInput.ReadFileText(path);
             }
             catch (FileNotFoundException) { return null; }
             catch (DirectoryNotFoundException) { return null; }
             return DataPackInput.Parse(text, path);
-        }
-    }
-
-    internal static class DataPackInput
-    {
-        internal static void ValidateLocator(DataPackId packId, string dataName)
-        {
-            if (packId.Value == null) throw new ArgumentException("Invalid data pack ID.", nameof(packId));
-            if (!DataPackConventions.IsValidTableName(dataName))
-                throw new ArgumentException("Invalid data name.", nameof(dataName));
-        }
-
-        internal static JSONNode Parse(string input, string location)
-        {
-            // SimpleJSON 只负责创建节点；先确保输入恰好是一个完整 JSON 值，避免拼接内容被静默覆盖。
-            var reader = new JsonSyntax(input);
-            if (!reader.IsCompleteDocument())
-                throw new FormatException($"Invalid or incomplete JSON in '{location}'.");
-            return JSON.Parse(input);
-        }
-
-        private struct JsonSyntax
-        {
-            // 表配置不需要无界嵌套；限制递归校验深度，并在调用 SimpleJSON 之前拒绝。
-            private const int MaxDepth = 128;
-            private readonly string mInput;
-            private int mPosition;
-
-            internal JsonSyntax(string input)
-            {
-                mInput = input;
-                mPosition = input.Length > 0 && input[0] == 0xFEFF ? 1 : 0;
-            }
-
-            internal bool IsCompleteDocument() => ReadValue(0) && AtEnd();
-
-            private bool AtEnd()
-            {
-                SkipWhitespace();
-                return mPosition == mInput.Length;
-            }
-
-            private bool ReadValue(int depth)
-            {
-                SkipWhitespace();
-                if (mPosition == mInput.Length || depth > MaxDepth) return false;
-                return mInput[mPosition] switch
-                {
-                    '[' => ReadContainer(']', false, depth),
-                    '{' => ReadContainer('}', true, depth),
-                    '"' => ReadString(),
-                    't' => ReadLiteral("true"),
-                    'f' => ReadLiteral("false"),
-                    'n' => ReadLiteral("null"),
-                    _ => ReadNumber()
-                };
-            }
-
-            private bool ReadContainer(char close, bool isObject, int depth)
-            {
-                mPosition++;
-                SkipWhitespace();
-                if (Take(close)) return true;
-                do
-                {
-                    SkipWhitespace();
-                    if (isObject)
-                    {
-                        if (!ReadString()) return false;
-                        SkipWhitespace();
-                        if (!Take(':')) return false;
-                    }
-                    if (!ReadValue(depth + 1)) return false;
-                    SkipWhitespace();
-                    if (Take(close)) return true;
-                } while (Take(','));
-                return false;
-            }
-
-            private bool ReadString()
-            {
-                if (!Take('"')) return false;
-                while (mPosition < mInput.Length)
-                {
-                    var c = mInput[mPosition++];
-                    if (c == '"') return true;
-                    if (c < ' ') return false;
-                    if (c != '\\') continue;
-                    if (mPosition == mInput.Length) return false;
-                    var escape = mInput[mPosition++];
-                    if (escape == 'u')
-                    {
-                        for (var index = 0; index < 4; index++)
-                            if (mPosition == mInput.Length || !IsHex(mInput[mPosition++])) return false;
-                    }
-                    else if ("\"\\/bfnrt".IndexOf(escape) < 0) return false;
-                }
-                return false;
-            }
-
-            private bool ReadNumber()
-            {
-                Take('-');
-                if (!Take('0') && !ReadDigits()) return false;
-                if (Take('.') && !ReadDigits()) return false;
-                if (Take('e') || Take('E'))
-                {
-                    if (!Take('+')) Take('-');
-                    if (!ReadDigits()) return false;
-                }
-                return true;
-            }
-
-            private bool ReadDigits()
-            {
-                var start = mPosition;
-                while (mPosition < mInput.Length && IsDigit(mInput[mPosition])) mPosition++;
-                return mPosition > start;
-            }
-
-            private bool ReadLiteral(string value)
-            {
-                foreach (var c in value)
-                    if (!Take(c)) return false;
-                return true;
-            }
-
-            private bool Take(char c)
-            {
-                if (mPosition == mInput.Length || mInput[mPosition] != c) return false;
-                mPosition++;
-                return true;
-            }
-
-            private void SkipWhitespace()
-            {
-                while (mPosition < mInput.Length && " \t\r\n".IndexOf(mInput[mPosition]) >= 0) mPosition++;
-            }
-
-            private static bool IsDigit(char c) => c >= '0' && c <= '9';
-            private static bool IsHex(char c) => IsDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
         }
     }
 }

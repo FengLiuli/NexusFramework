@@ -103,6 +103,38 @@ namespace NexusFramework.Config.Tests
             AssertTableStatus(model.RegisterDataPack(OverlayPack()), DataPackTableStatus.Merged);
         }
 
+        /// <summary>真实 TextAsset 验证字符保真；重复成员失败后，合法同包表依然可读。</summary>
+        [Test]
+        public void ResourcesPreservesTextAssetCharactersAndSettlesTablesIndependently()
+        {
+            const string valid = "tbconfigresourcesstrict";
+            const string duplicate = "tbconfigresourcesduplicate";
+            const string expected = "a﻿汉\U0001F680";
+            var imported = UnityEngine.Resources.Load<UnityEngine.TextAsset>($"DataPacks/core/{valid}");
+            Assert.That(imported, Is.Not.Null);
+            Assert.That(imported.text, Does.Contain(expected), "The importer must expose the original characters to Config.");
+            var source = new ResourcesDataPackSource();
+            using var host = new ConfigTestArchitecture(source);
+            host.Initialize();
+            var model = host.GetModel<TableModel>();
+            var strict = DataPackRowBinding.Create(new[]
+            {
+                new DataPackColumn("ID", DataPackColumnType.String),
+                new DataPackColumn("is_void", DataPackColumnType.Boolean),
+                new DataPackColumn("literal", DataPackColumnType.String),
+                new DataPackColumn("value", DataPackColumnType.Int32)
+            }, row => (Literal: row["literal"].Value, Value: row["value"].AsInt));
+            var result = model.RegisterDataPack(new DataPackEntry(sCore, 0,
+                new DataPackTableDeclaration(duplicate, sBinding), new DataPackTableDeclaration(valid, strict)));
+            Assert.That(result.Accepted, Is.True);
+            Assert.That(result.Tables[1].Status, Is.EqualTo(DataPackTableStatus.Created), result.Tables[1].Diagnostic?.Message);
+            var row = model.GetTable<(string Literal, int Value)>(valid).Get("core:item.strict");
+            Assert.That(row.Literal, Is.EqualTo(expected));
+            Assert.That(row.Value, Is.EqualTo(24));
+            Assert.That(result.Tables[0].Diagnostic?.Code, Is.EqualTo(DataPackDiagnosticCode.LoadFailed));
+            Assert.That(result.Tables[0].Diagnostic?.Message, Does.Contain($"DataPacks/core/{duplicate}"));
+        }
+
         [Test]
         public void InvalidLocatorIsRejectedBeforeUnityResourceLookup()
         {

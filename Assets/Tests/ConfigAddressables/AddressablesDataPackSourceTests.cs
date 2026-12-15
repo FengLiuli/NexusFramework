@@ -70,6 +70,37 @@ namespace NexusFramework.Config.Tests
             }
         }
 
+        /// <summary>同一真 Catalog 内共用严格字符层解析；坏输入路径也释放真实 TextAsset 句柄。</summary>
+        [UnityTest]
+        public IEnumerator RealCatalogPreservesCharactersAndRejectsDecodedDuplicateMembers()
+        {
+            using var source = new AddressablesDataPackSource(mLocator, mManager);
+            const string valid = "tbconfigresourcesstrict";
+            const string duplicate = "tbconfigresourcesduplicate";
+            var witness = Acquire($"DataPacks/core/{duplicate}");
+            try
+            {
+                yield return Await(Task.WhenAll(source.PreloadAsync(sCore, valid), source.PreloadAsync(sCore, duplicate)));
+                Assert.That(witness.Status, Is.EqualTo(AsyncOperationStatus.Succeeded));
+                mManager.Release(witness);
+                Assert.That(witness.IsValid(), Is.False, "The parser failure retained a TextAsset operation.");
+                var row = source.Load(sCore, valid)[0];
+                Assert.That(row["literal"].Value, Is.EqualTo("a﻿汉\U0001F680"));
+                Assert.That(row["value"].AsInt, Is.EqualTo(24));
+                using var host = new TestArchitecture();
+                host.Initialize();
+                var result = host.GetModel<TableModel>().RegisterDataPack(new DataPackEntry(sCore, 0,
+                    new DataPackTableDeclaration(duplicate, sBinding)), source);
+                Assert.That(result.Accepted, Is.True);
+                Assert.That(result.Tables[0].Diagnostic?.Code, Is.EqualTo(DataPackDiagnosticCode.LoadFailed));
+                Assert.That(result.Tables[0].Diagnostic?.Message, Does.Contain(duplicate));
+            }
+            finally
+            {
+                if (witness.IsValid()) mManager.Release(witness);
+            }
+        }
+
         [UnityTest]
         public IEnumerator MissingAddressAndReadOrFormatFailuresReachDistinctTableDiagnostics()
         {
@@ -221,10 +252,15 @@ namespace NexusFramework.Config.Tests
                 var baseAsset = folder + "/base.json";
                 var overlayAsset = folder + "/overlay.json";
                 var badJson = folder + "/bad.json";
+                var strict = folder + "/strict.json";
+                var duplicate = folder + "/duplicate.json";
                 File.Copy(Path.Combine(Application.dataPath, $"ConfigDemo/Resources/DataPacks/core/{TableName}.json"), baseAsset);
                 File.Copy(Path.Combine(Application.dataPath, $"ConfigDemo/Resources/DataPacks/com.nexus.resources/{TableName}.json"), overlayAsset);
                 File.WriteAllText(badJson, "[][{}]");
-                var inputs = new[] { baseAsset, overlayAsset, badJson };
+                // 将 EditMode 同一字符夹具打入真 bundle；另用转义等价列名覆盖重复检测。
+                File.Copy(Path.Combine(Application.dataPath, "Tests/ConfigDataPacks/Editor/Resources/DataPacks/core/tbconfigresourcesstrict.json"), strict);
+                File.WriteAllText(duplicate, "[{\"ID\":\"core:item.strict\",\"is_void\":false,\"stack_limit\":24,\"stack_\\u006cimit\":900}]");
+                var inputs = new[] { baseAsset, overlayAsset, badJson, strict, duplicate };
                 foreach (var path in inputs) AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
                 var bundles = new[] { new AssetBundleBuild { assetBundleName = BundleName, assetNames = inputs } };
                 if (BuildPipeline.BuildAssetBundles(output, bundles, BuildAssetBundleOptions.None, EditorUserBuildSettings.activeBuildTarget) == null)
@@ -237,6 +273,8 @@ namespace NexusFramework.Config.Tests
                     Asset($"DataPacks/core/{TableName}", baseAsset),
                     Asset($"DataPacks/com.nexus.resources/{TableName}", overlayAsset),
                     Asset("DataPacks/core/tbbadjson", badJson),
+                    Asset("DataPacks/core/tbconfigresourcesstrict", strict),
+                    Asset("DataPacks/core/tbconfigresourcesduplicate", duplicate),
                     Asset("DataPacks/core/tbunreadable", folder + "/absent.json"),
                     new(typeof(IAssetBundleResource), Path.Combine(output, "absent.bundle").Replace('\\', '/'),
                         typeof(AssetBundleProvider).FullName, new[] { "absent-bundle" },

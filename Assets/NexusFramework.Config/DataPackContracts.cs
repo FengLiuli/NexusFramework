@@ -219,10 +219,16 @@ namespace NexusFramework.Config
         public string SourceTableName { get; }
         /// <summary>引用所在的来源行键。</summary>
         public string SourceRowKey { get; }
+        /// <summary>类型不匹配时调用方请求的行类型；其他诊断为空。</summary>
+        public Type RequestedRowType { get; }
+        /// <summary>类型不匹配时表的实际存储行类型；其他诊断为空。</summary>
+        public Type ActualRowType { get; }
 
+        /// <summary>构造已有诊断及其可选上下文；仅类型不匹配时提供请求与存储类型。</summary>
         internal DataPackDiagnostic(DataPackDiagnosticCode code, string message, DataPackId packId = default,
             int? priority = null, string tableName = null, string rowKey = null, int? rowIndex = null,
-            string column = null, string sourceTableName = null, string sourceRowKey = null)
+            string column = null, string sourceTableName = null, string sourceRowKey = null,
+            Type requestedRowType = null, Type actualRowType = null)
         {
             Code = code;
             Message = message;
@@ -234,6 +240,8 @@ namespace NexusFramework.Config
             Column = column;
             SourceTableName = sourceTableName;
             SourceRowKey = sourceRowKey;
+            RequestedRowType = requestedRowType;
+            ActualRowType = actualRowType;
         }
     }
 

@@ -60,7 +60,7 @@ class ManifestTests(unittest.TestCase):
         package = read(self.assets / 'NexusFramework.All/package.json')
         self.assertEqual((package['name'], package['version']), (PREFIX + 'all', PREVIEW))
         self.assertEqual(package['dependencies'], {
-            PREFIX + 'core': CORE, PREFIX + 'ecs': '0.2.0-pre.1', PREFIX + 'gas': '2.2.0',
+            PREFIX + 'core': CORE, PREFIX + 'ecs': '0.2.0-pre.2', PREFIX + 'gas': '2.2.1',
             PREFIX + 'config': PREVIEW, PREFIX + 'content': PREVIEW, PREFIX + 'inventory': PREVIEW,
         })
 

@@ -1,8 +1,8 @@
 # NexusFramework GAS
 
-最后编辑版本：2.2.0
+最后编辑版本：2.2.1（候选）
 
-当前说明面向本仓库配套的 Core、ECS、GAS 源码。下方 Git 标签是已发布基线，本轮宿主目录和严格校验尚未随这些标签发布。请成套使用相同源码版本，不要将工作区的 GAS 与旧 ECS 混装。
+当前源码为 GAS `2.2.1` 候选，精确依赖 Core `2.2.0` 和 ECS `0.2.0-pre.2`。拟发布标签为 `gas-v2.2.1` 与 `ecs-v0.2.0-pre.2`，目前均不可用于安装。下方 Git URL 只安装 **2.2.0 发布基线**，不包含本页后半部分的宿主目录与严格校验；试用补丁请从同一源码树使用配套 GAS/ECS。
 
 `com.nexusframework.gas` —— 基于 NexusFramework Core 与 Unity DOTS/ECS 的 Gameplay Ability System，提供属性（Attribute）、效果（GameplayEffect）、能力（Ability）、Tag、Cue 与 MMC 的完整管线。
 
@@ -50,7 +50,7 @@ GetModel<ConfigModel>().RegisterAbility(11, ability);
 
 ## 文档与链接
 
-[当前源码接入与完整 HP 示例](https://github.com/FengLiuli/NexusFramework/blob/feat/ecs-carrier-foundation/docs/guides/G003-gas-quickstart.md)；下列版本链接供已发布包查阅。
+[当前源码接入与完整 HP 示例](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G003-gas-quickstart.md) · [加固验证与已知限制](https://github.com/FengLiuli/NexusFramework/blob/main/docs/tests/gas-release-verification.md)。下列固定版本链接供已发布包查阅。
 
 - [CHANGELOG.md](./CHANGELOG.md)
 - [GAS 运行时设计](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D011-gas-runtime.md)
@@ -73,6 +73,7 @@ GetModel<ConfigModel>().RegisterAbility(11, ability);
 
 | 本包版本 | 依赖 Core（最低） | 已验证 Core 范围 | Unity 最低 | 备注 |
 |---|---|---|---|---|
-| `2.2.0` | `2.2.0` | 配套 ECS `0.2.0-pre.1`；本轮源码变更尚未发布 | 2022.3 | 使用宿主帧与 Carrier 请求 |
+| `2.2.1` 候选 | `2.2.0` | 配套 ECS `0.2.0-pre.2` | 2022.3 | 宿主类型目录与严格配置校验；尚未发布 |
+| `2.2.0` | `2.2.0` | 配套 ECS `0.2.0-pre.1` | 2022.3 | 已发布基线，使用宿主帧与 Carrier 请求 |
 | `2.1.0` | `2.1.0` | 仓库回归通过；Git 宿主待复验 | 2022.3.62f2c1 | 破坏性装配 API 变更 |
 | `2.0.0` | `2.0.0` | 待验证 | 2022.3 | 首个正式版本 |

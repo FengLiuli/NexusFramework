@@ -1,4 +1,4 @@
-# P004 EmberheartDemo 技能数值与事件验收
+# T027 EmberheartDemo 技能数值与事件验收
 
 **结果：真实场景 Play Mode 与 29 MP 负例通过；GAS/ECS 过滤组共 241 项通过，0 失败、跳过或不确定。**
 

@@ -5,6 +5,7 @@ using NUnit.Framework;
 
 namespace NexusFramework.Localization.Tests
 {
+    /// <summary>验证目录覆盖、回退、格式化、来源追溯与单表查询基线。</summary>
     public sealed class LocalizationCatalogTests
     {
         private static readonly string[] Targets = { "core" };
@@ -70,6 +71,58 @@ namespace NexusFramework.Localization.Tests
             mCatalog.SetDefaultLanguage("ja");
             Assert.That(mCatalog.Has(Other), Is.False);
             Assert.That(mCatalog.Get(Ok), Is.EqualTo("是"));
+        }
+
+        /// <summary>缺失格式键原样回退；只由 Get 和 Format 记账，并按当前语言去重。</summary>
+        [TestCase("core:ui.missing")]
+        [TestCase("core:ui.{0}")]
+        [TestCase("core:ui.{name}")]
+        public void FormatReturnsMissingKeyVerbatimAndTracksItOnce(string key)
+        {
+            mCatalog.SetLanguage("zh-CN");
+            Assert.That(mCatalog.TryGet(key, out _), Is.False);
+            Assert.That(mCatalog.Has(key), Is.False);
+            Assert.That(mCatalog.TryResolve(key, out _), Is.False);
+            // 无记录查询不能污染缺失队列；先单独验证 Format 确实记账。
+            Assert.That(mCatalog.DrainMissing(), Is.Empty);
+            Assert.That(mCatalog.Format(key, "Player"), Is.EqualTo(key));
+            Assert.That(mCatalog.Format(key, "Other player"), Is.EqualTo(key));
+            Assert.That(mCatalog.DrainMissing(), Is.EqualTo(new[] { (key, "zh-CN") }));
+            Assert.That(mCatalog.Get(key), Is.EqualTo(key));
+            Assert.That(mCatalog.Format(key, "Player"), Is.EqualTo(key));
+            Assert.That(mCatalog.DrainMissing(), Is.EqualTo(new[] { (key, "zh-CN") }));
+            Assert.That(mCatalog.DrainMissing(), Is.Empty);
+        }
+
+        /// <summary>回退语言的命中模板仍使用调用方区域性，且不记录为缺失。</summary>
+        [Test]
+        public void FormatUsesCurrentCultureForFallbackTemplate()
+        {
+            const string key = "core:ui.amount";
+            mCatalog.ReplaceSource(Patch, Targets, 1, "en", new Dictionary<string, string> { [key] = "{0:F1}" });
+            mCatalog.SetLanguage("zh-CN");
+            var previous = System.Globalization.CultureInfo.CurrentCulture;
+            try
+            {
+                System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+                // 回退查找英语模板，但格式化区域性仍是法语。
+                Assert.That(mCatalog.Format(key, 12.5m), Is.EqualTo("12,5"));
+                Assert.That(mCatalog.DrainMissing(), Is.Empty);
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = previous;
+            }
+        }
+
+        /// <summary>实际命中的非法翻译模板仍报告格式化错误，而不是被当成缺失键。</summary>
+        [Test]
+        public void FormatDoesNotHideInvalidTranslationTemplate()
+        {
+            const string key = "core:ui.broken";
+            mCatalog.ReplaceSource(Patch, Targets, 1, "en", new Dictionary<string, string> { [key] = "Hi {name}" });
+            Assert.Throws<FormatException>(() => mCatalog.Format(key, "Player"));
+            Assert.That(mCatalog.DrainMissing(), Is.Empty);
         }
 
         [Test]

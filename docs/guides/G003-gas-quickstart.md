@@ -1,12 +1,12 @@
 # G003 GAS：制作角色、技能与战斗效果
 
-本指南说明 `gas-v2.2.0` 基线上的**当前仓库源码**。严格引用校验、配置副本和宿主类型目录需要配套工作区的 GAS 与 ECS；已发布标签不包含这些后续修改。
+本指南说明 **GAS `2.2.1` 补丁候选**。严格引用校验、配置副本和宿主类型目录需要配套候选源码；已发布的 `gas-v2.2.0` 不包含这些后续修改。
 
 ## 内容清单
 
-最后编辑版本：2.2.0
+最后编辑版本：2.2.1（候选）
 
-本文面向用 NexusFramework 制作 Unity 玩法的开发者，适用于**Core `2.2.0`、ECS `0.2.0-pre.1` 与 GAS `2.2.0` 的配套组合**。当前 `GASArchitecture` 在同一个 Carrier 根实体上启用战斗能力；写入通过请求提交，读取来自已发布快照。若你安装的是 Core/GAS `2.1.0` 的 Git 包，请改用 [G006 发布版 GAS](G006-released-packages.md#released-gas)。
+本文面向用 NexusFramework 制作 Unity 玩法的开发者，适用于 **Core `2.2.0`、ECS `0.2.0-pre.2` 与 GAS `2.2.1` 的配套候选组合**。当前 `GASArchitecture` 在同一个 Carrier 根实体上启用战斗能力；写入通过请求提交，读取来自已发布快照。若你安装的是 Core/GAS `2.1.0` 的 Git 包，请改用 [G006 发布版 GAS](G006-released-packages.md#released-gas)。
 
 新宿主先从[接入自己的工程](#接入自己的工程)跑通 HP 示例；遇到扣费、冷却、效果堆叠或 UI 刷新时，转到 [G007 战斗配方](G007-gas-recipes.md)。
 

@@ -140,6 +140,7 @@ namespace NexusFramework.Config
         private bool HasRequiredColumn(string column, DataPackColumnType type) =>
             mColumns.TryGetValue(column, out var entry) && entry.Type == type && !entry.IsNullable;
 
+        /// <summary>按列契约判定节点；文本来源标记的非精确整数不再按浮点近似值重新判断。</summary>
         private static bool Matches(JSONNode value, DataPackColumnType type)
         {
             if (ReferenceEquals(value, null)) return false;
@@ -148,7 +149,8 @@ namespace NexusFramework.Config
                 case DataPackColumnType.String: return value.IsString && value.Value != null;
                 case DataPackColumnType.Boolean: return value.IsBoolean;
                 case DataPackColumnType.Int32:
-                    if (!value.IsNumber) return false;
+                    if (!value.IsNumber || value is DataPackInput.NonInt32Number) return false;
+                    // Memory 和外部来源若已将数字转成节点，只能校验它们提供的数值。
                     var number = value.AsDouble;
                     return number >= int.MinValue && number <= int.MaxValue && number == Math.Truncate(number);
                 default: return false;

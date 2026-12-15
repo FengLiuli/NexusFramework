@@ -1,10 +1,10 @@
 # G008 从 Excel 接入独立 Config
 
-**外部 Unity 项目优先使用 [GitHub URL 安装](G001-install-and-release.md#install)**。本地路径仅供源码联调；Inventory 和 All 不在本次远程安装范围。
+**外部 Unity 项目优先使用 [已发布标签的 GitHub URL](G001-install-and-release.md#install)**。本指南说明 P006 在研源码：工作区继续声明 Config `0.1.0-pre.1`，但其行为不等同于同号发布标签；`0.1.0-pre.2` 是计划中的下一版本，未打标签或发布。本地路径仅供源码联调。Inventory 和 All 不在本次远程安装范围。
 
 ## 内容清单
 
-最后编辑版本：未发布
+最后编辑版本：Config 工作区 `0.1.0-pre.1`（含未发布的 P006 改动）
 
 | 内容 | 状态 | 依据 |
 |---|---|---|
@@ -17,11 +17,11 @@ NF.Config 用来读取**定义和游戏规则**，例如物品堆叠上限、武
 
 **新项目先用 Core + Config + Resources 走通一张本体表。** 不需要先接 GAS、ECS、内容包编排或 Addressables。等确实需要外置数据或资源目录时再换数据源，不改读表和合并规则。
 
-本指南适用于当前源码中的 `NexusFramework.Config`，不是已发布的独立 UPM 包。在自己的 Unity 工程中，用同一工作区版本的 Core（`Assets/NexusFramework`）和 `Assets/NexusFramework.Config`，并配置[仓库 manifest](../../Packages/manifest.json) 中锁定的 `Luban.Runtime`。生成需要 Python 3.10+ 与 .NET 8 运行时；在项目根保留 `Tools/ConfigDataPacks`、`Tools/Luban`、`Tools/Luban.Agent` 的相对布局，整目录引入而不是只复制 DLL。
+P006 工作区的必装依赖为 Core `2.2.0` 和 [仓库锁定的 Luban Unity Runtime](../../Packages/manifest.json) `1.2.0`。独立读表不要求 ECS、GAS、Content 或 Addressables。C# 消费程序集显式引用代码实际使用的程序集；生成需要 Python 3.10+ 与 .NET 8 运行时，在项目根保留 `Tools/ConfigDataPacks`、`Tools/Luban`、`Tools/Luban.Agent` 的相对布局，整目录引入而不是只复制 DLL。
 
-### 本地 UPM 安装（未发布）
+### 本地 UPM 安装与历史验证
 
-GAS 的 Config 适配层和 Config 的 Addressables 来源均随各自功能包交付，不需要单独安装。2026-12-13 在 Windows Unity `2022.3.62f2c1` 的三个独立临时项目中，锁文件和编译程序集符合预期；两个独装进程超时，整批未签收。
+GAS 和 Content 的 Config 适配与 Config 的 Addressables 来源均随各自功能包交付，不需要单独安装适配包。下表是 **`0.1.0-pre.1` 的历史本地结果**，不是候选结果：2026-12-13 在 Windows Unity `2022.3.62f2c1` 的三个独立临时项目中，锁文件和编译程序集符合预期；两个独装进程超时，整批未签收。
 
 | 项目及证据名 | 依赖与编译结果 | EditMode XML | Unity 退出码 / 总耗时 |
 |---|---|---|---|
@@ -36,9 +36,11 @@ GAS 的 Config 适配层和 Config 的 Addressables 来源均随各自功能包�
 
 | 场景 | 本地包来源与目标 | 直接依赖 |
 |---|---|---|
-| 基础 | `Assets/NexusFramework` → `com.nexusframework.core`；仓库锁定提交 `061314200e2f03307c4d90b448e1de7b85431905` 的 Luban Unity 包 → `com.code-philosophy.luban` | 使用同一工作区的 Core `2.1.3-pre.1` 与 Luban `1.2.0`，不要仅凭版本号判定提交一致 |
-| 独立读表 | `Assets/NexusFramework.Config` → `com.nexusframework.config` `0.1.0-pre.1` | Core、Luban；不需要战斗包 |
+| 基础 | `Assets/NexusFramework` → `com.nexusframework.core`；仓库锁定提交 `061314200e2f03307c4d90b448e1de7b85431905` 的 Luban Unity 包 → `com.code-philosophy.luban` | Core `2.2.0` 与 Luban `1.2.0` |
+| 独立读表 | `Assets/NexusFramework.Config` → `com.nexusframework.config`（工作区 `0.1.0-pre.1`，含在研修复） | Core、Luban；不需要战斗包或 Addressables |
 | 可选战斗适配 | 另复制 `Assets/NexusFramework.ECS` → `com.nexusframework.ecs`、`Assets/NexusFramework.GAS` → `com.nexusframework.gas` | 保留 GAS 的 `Integrations/Config` 和 Editor 模板。联装 Config 后引用 `NexusFramework.GAS.Config`，独装 GAS 只需 Core、ECS 及相应 Unity 依赖，不需要 Config 或 Luban。 |
+| 可选内容适配 | 另将 `Assets/NexusFramework.Content` 安装为 `com.nexusframework.content` | 联装 Config 后启用 `NexusFramework.LocalizationForConfig`；独立 Config 不要求 Content。 |
+| 可选 Addressables 来源 | 宿主添加 `com.unity.addressables` `1.22.3` | 再引用 Config 包内的 `NexusFramework.Config.Addressables`。 |
 
 UPM 模式由 `com.nexusframework.config` 的 Version Define 启用 `NF_CONFIG_AVAILABLE`，不要复制主工程的 `Assets/csc.rsp`。只有把 GAS 和 Config 都作为 `Assets` 源码引入时，才需要按本仓库示例在项目根 `Assets/csc.rsp` 加 `-define:NF_CONFIG_AVAILABLE`，不要覆盖已有编译参数。移除 Config 源码时同步移除这一行。包编排在 `Assets/NexusFramework.Content`，不参与独立读表。
 
@@ -127,7 +129,13 @@ public sealed class GameBootstrap : MonoBehaviour
 python -I Tools/ConfigDataPacks/config_data_packs.py diff Tools/MyConfig/luban.conf Tools/MyConfig/Overlay/luban.conf
 ```
 
-`diff` 报告列与行键差异，不兼容的覆盖列拒绝；覆盖输入中没有某个本体键，不代表删除，要废除仍须同键完整行和 `is_void = true`。本期验证了 Windows x64 Mono Player；IL2CPP 验证已取消，未运行，不声明兼容。见 [P001](../plans/P001-data-pack-delivery.md)。
+`diff` 报告列与行键差异，不兼容的覆盖列拒绝；它不验证整批来源顺序和覆盖目标，不能代替 `generate --check`。覆盖输入中没有某个本体键，不代表删除，要废除仍须同键完整行和 `is_void = true`。历史 Windows x64 Mono Player 结果见 [P001](../plans/P001-data-pack-delivery.md)，不是候选复验；不声明 IL2CPP 兼容。
+
+## 试用 P006 在研源码前的迁移检查
+
+1. 在正式工作簿和实际来源顺序上运行候选工具的 `generate --check`。预检读真实 Luban 导出，只允许合法的 `packId:localKey`，拒绝同包同表重键、未知命名空间和未命中同表既有键的外来源覆盖（别表、未来来源不能充当目标）。有错先修工作簿或包声明，重新导出；不要改生成文件或自动修剪行键。`--check` 不改输出，预检失败不会写入 C#、JSON 或所有权清单。
+2. 用生产输入在目标宿主做最小启动。重复的解码后成员名、非法 JSON 或非法 File 编码报 `LoadFailed`；File 接受严格 UTF-8 或带 BOM 的 UTF-16/32。Resources 和 Addressables 从 `TextAsset.text` 起保证字符层保真，Memory／外部节点不能还原调用方已丢失的原文。非精确 `Int32`（包括靠舍入或下溢得到整数）报 `InvalidColumnValue`。
+3. 检查 `Accepted`、必需表的 `Status` 和最终业务引用后再发布业务会话。旧只读视图在关闭后为空，不会被新会话填回；Model 不释放宿主提供的默认数据源。若旧的对外键必须改名，由消费方先安排引用和存档迁移，Config 不自动改键。候选的干净 Git 安装和平台验收需单独记录。
 
 ## 使用 Addressables
 

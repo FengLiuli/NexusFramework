@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using configprobe;
 using Luban.SimpleJSON;
@@ -72,6 +73,42 @@ namespace NexusFramework.Config.Tests
             AssertSameDefinitions(resourceModel, memoryModel);
             Assert.That(memory.Loads, Is.EquivalentTo(new[] { sCore, sOverlay }
                 .SelectMany(pack => tables.Select(table => (pack, table)))));
+        }
+
+        /// <summary>同一份物品与效果导出同时走真 Resources、File 和调用方持有的 Memory 数据。</summary>
+        [Test]
+        public void AllThreeSourcesFeedTheSameTypedItemAndEffectRows()
+        {
+            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nf-config-two-tables-" + Guid.NewGuid().ToString("N")));
+            try
+            {
+                var resources = new ResourcesDataPackSource();
+                var memory = new MemoryDataPackSource();
+                foreach (var pack in new[] { sCore, sOverlay })
+                {
+                    var packRoot = root.CreateSubdirectory(pack.Value);
+                    foreach (var table in new[] { ItemDefinitions.TableName, EffectDefinitions.TableName })
+                    {
+                        var asset = UnityEngine.Resources.Load<UnityEngine.TextAsset>($"DataPacks/{pack.Value}/{table}");
+                        Assert.That(asset, Is.Not.Null, $"Missing generated input for {pack.Value}/{table}.");
+                        File.WriteAllBytes(Path.Combine(packRoot.FullName, table + ".json"), asset.bytes);
+                        memory.SetTable(pack, table, resources.Load(pack, table));
+                    }
+                }
+                using var resourcesHost = new ConfigTestArchitecture(resources);
+                using var filesHost = new ConfigTestArchitecture(new FileDataPackSource(root.FullName));
+                using var memoryHost = new ConfigTestArchitecture(memory);
+                foreach (var host in new[] { resourcesHost, filesHost, memoryHost })
+                {
+                    host.Initialize();
+                    var model = host.GetModel<TableModel>();
+                    AssertBothTables(ConfigPackRegistration.Register(model), DataPackTableStatus.Created);
+                    AssertBothTables(model.RegisterDataPack(Overlay()), DataPackTableStatus.Merged);
+                }
+                AssertSameDefinitions(resourcesHost.GetModel<TableModel>(), filesHost.GetModel<TableModel>());
+                AssertSameDefinitions(resourcesHost.GetModel<TableModel>(), memoryHost.GetModel<TableModel>());
+            }
+            finally { root.Delete(recursive: true); }
         }
 
         private sealed class ObservedMemorySource : IDataPackDataSource

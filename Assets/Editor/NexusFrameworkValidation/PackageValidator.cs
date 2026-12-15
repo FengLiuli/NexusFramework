@@ -36,6 +36,12 @@ namespace NexusFrameworkValidation
         private static readonly Regex AsmdefNameRegex =
             new Regex("\"name\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Compiled);
 
+        // 固定的第三方 UPM 程序集不在 Assets 扫描范围内；仍须检查引用方声明对应包依赖。
+        private static readonly Dictionary<string, string> ExternalAssemblyOwners = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "Luban.Runtime", "com.code-philosophy.luban" }
+        };
+
         private sealed class PackageInfo
         {
             public string Dir;
@@ -166,6 +172,7 @@ namespace NexusFrameworkValidation
             }
         }
 
+        /// <summary>核对包内程序集引用；已知外部 UPM 程序集仍必须由包清单直接声明。</summary>
         private static void ValidateAsmdefs(PackageInfo package, List<PackageInfo> packages,
             List<string> errors)
         {
@@ -218,21 +225,20 @@ namespace NexusFrameworkValidation
                         reference.StartsWith("UnityEngine", StringComparison.Ordinal))
                         continue;
 
-                    if (asmdefNames.ContainsKey(reference))
+                    var isInAssets = asmdefNames.ContainsKey(reference);
+                    if (asmdefOwner.TryGetValue(reference, out var owner) ||
+                        (!isInAssets && ExternalAssemblyOwners.TryGetValue(reference, out owner)))
                     {
-                        if (asmdefOwner.TryGetValue(reference, out var owner))
-                        {
-                            if (owner == package.Name || dependencies.ContainsKey(owner))
-                                continue;
+                        if (owner == package.Name || dependencies.ContainsKey(owner))
+                            continue;
 
-                            errors.Add(RelativePath(file) + ": 引用了未声明的包外程序集 " + reference +
-                                       "（所属包 " + owner + "）。");
-                        }
-                        else
-                        {
-                            errors.Add(RelativePath(file) + ": 引用了包外程序集 " + reference +
-                                       "（不属于任何 Nexus 包）。");
-                        }
+                        errors.Add(RelativePath(file) + ": 引用了未声明的包外程序集 " + reference +
+                                   "（所属包 " + owner + "）。");
+                    }
+                    else if (isInAssets)
+                    {
+                        errors.Add(RelativePath(file) + ": 引用了包外程序集 " + reference +
+                                   "（不属于任何 Nexus 包）。");
                     }
                     else
                     {

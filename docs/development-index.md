@@ -44,6 +44,8 @@ python -I Tools/generate-upm-manifest.py all --inventory "D:/Deps/NexusFramework
 
 ## NF.ECS
 
+[IS005 已知问题与架构风险](issues/IS005-ecs.md)：[World 扩展](issues/IS005-ecs.md#e05) · [Carrier 与战斗投影](issues/IS005-ecs.md#e04) · [同步写入能力](issues/IS005-ecs.md#e07) · [快照与容量验证](issues/IS005-ecs.md#e08)
+
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
 | World 与 ECS 执行 | `ECSRuntimeService` | [R013 库职责](requirements/R013-ecs-carrier-extension.md#库职责与依赖方向) · [D016 包边界与装配](designs/D016-ecs-carrier-snapshot.md#包边界与装配) · [切片 A 源码](implementations/I004-ecs-carrier-foundation.md#worldcarrier-与-trait) · [切片 A 验收](tests/T007-ecs-carrier-foundation.md#执行结果) |
@@ -53,7 +55,7 @@ python -I Tools/generate-upm-manifest.py all --inventory "D:/Deps/NexusFramework
 
 ## NF.GAS
 
-GAS 2.2.0 运行时加固 P0–P3（未发布）：[类与方法级实现记录](implementations/gas-runtime-hardening.md) · [独立验证与包安装记录](tests/gas-runtime-hardening.md)。Unity EditMode 最终筛选 361/361 通过；测试已完成，Editor 退出阶段滞留，外层运行器返回 124。此结果不代表全仓测试。
+[IS005 战斗执行路径](issues/IS005-ecs.md)：[效果配置](issues/IS005-ecs.md#e01) · [初始标签](issues/IS005-ecs.md#e02) · [固定步长调度](issues/IS005-ecs.md#e03) · [World 访问](issues/IS005-ecs.md#e06) · [属性查找](issues/IS005-ecs.md#e09) · [角色回收](issues/IS005-ecs.md#e10)
 
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
@@ -66,6 +68,10 @@ GAS 2.2.0 运行时加固 P0–P3（未发布）：[类与方法级实现记录]
 | 配置与代码生成 | `ConfigModel`、`IConfigLoader`、`LubanConfigLoaderGenerator` | [R003 类型映射](requirements/R003-luban-config-loader-helper-methods.md) · [R004 配置创建 ASC](requirements/R004-runtime-asc-creation-from-luban.md) · [桥接设计](designs/D012-luban-integration.md) · [源码](implementations/I001-current-source-entrypoints.md#config) · [验证](tests/T005-project-verification.md#luban-checks) · [默认配置限制](issues/IS002-gas.md#默认配置与编辑辅助) |
 | UPM 发布 | `PackageValidator`、`TransitionalApiScanner` | [发布设计](designs/D013-package-release.md) · [源码](implementations/I001-current-source-entrypoints.md#release) · [发布检查](tests/T005-project-verification.md#release-checks) |
 
+GAS 运行时加固 P0–P3 已合入主分支：[类与方法级实现记录](implementations/gas-runtime-hardening.md) · [专项验收](tests/gas-runtime-hardening.md) · [全仓回归与分发验证](tests/gas-release-verification.md)。补丁版本 GAS `2.2.1` / ECS `0.2.0-pre.2` 尚未发布，配套版本及迁移见 [G001](guides/G001-install-and-release.md#install)。
+
+EmberheartDemo 火球技能、费用与事件：[T027 场景验收](tests/T027-emberheart-fireball.md)。
+
 ## 项目工具链
 
 | 功能模块 | 组件 | 现行文档 |
@@ -77,6 +83,8 @@ GAS 2.2.0 运行时加固 P0–P3（未发布）：[类与方法级实现记录]
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
 | 配置与数据包 | `TableModel`、`DataPackRowBinding`、`MemoryDataPackSource`、`ResourcesDataPackSource`、`FileDataPackSource`、`AddressablesDataPackSource` | [R006](requirements/R006-data-pack-config.md) · [D014](designs/D014-data-pack-and-item-storage.md#配置与数据包) · [表运行时](implementations/I008-config-memory-tables.md#nf-组件代码索引) · [Resources](implementations/I009-config-resources-tables.md#nf-组件代码索引) · [File](implementations/I012-config-file-source.md#nf-组件代码索引) · [Addressables](implementations/I014-config-addressables-source.md#nf-组件代码索引) · [正式生成与 Demo](implementations/I011-config-production-onboarding.md#nf-组件代码索引) · [跨领域接入](implementations/I010-config-cross-domain-tables.md#nf-组件代码索引) · [Player 与成本](tests/T016-config-player-probes.md) · [独立审查](implementations/reviews/IR001-config-delivery-review.md) · [全部阶段与证据](plans/P001-data-pack-delivery.md) |
+
+Config 输入校验、注册保护与关闭清理：[P006 任务](plans/P006-config-hardening-and-extension.md) · [I022 实现](implementations/I022-config-implementation.md) · [T026 验收](tests/T026-config-verification.md)。
 
 ## NF.GAS.Config
 
@@ -99,6 +107,8 @@ GAS 2.2.0 运行时加固 P0–P3（未发布）：[类与方法级实现记录]
 |---|---|---|
 | `NexusFramework.ContentPacks.Sdk` | `ContentManifest`、`ILocalPackHost` 定义清单、依赖和可撤销的宿主操作，不负责运行时调度。 | [B001 契约与编排](brainstorms/B001-content-pack-model.md#契约与编排) |
 | `NexusFramework.ContentPacks` | `LocalPackPlan` 预检依赖与服务冲突；`LocalPackRuntime` 按序挂接、失败回滚、逆序释放；`LocalResourceHost` 管理本地文件资源。 | [候选 R008](brainstorms/B001-content-pack-model.md#候选-r008本地编排与最小-sdk) · [本地资源验收](brainstorms/B001-content-pack-model.md#本地文件资源挂接主树已验) · [交付边界](issues/IS004-development-backlog.md#content-packs) |
+
+Content 本地宿主、发布与性能验证：[T028 独立验收](tests/T028-content-verification.md)。
 
 ## NF.Inventory（独立工作树）
 

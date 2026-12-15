@@ -375,14 +375,20 @@ namespace NexusFramework.Localization
 
         public bool TryGet(string key, out string text) => Find(key, out text) != null;
         public bool Has(string key) => TryGet(key, out _);
-        public string Get(string key)
+        /// <summary>返回命中文本；未命中时记录缺失并返回原键。</summary>
+        public string Get(string key) => TryGet(key, out var text) ? text : RecordMissing(key);
+
+        /// <summary>仅格式化命中的翻译；缺失键原样返回，不作为模板处理。</summary>
+        public string Format(string key, params object[] args) =>
+            TryGet(key, out var text) ? string.Format(text, args) : RecordMissing(key);
+
+        /// <summary>按查询时的语言去重记录缺失，并将原键交给调用方回退。</summary>
+        private string RecordMissing(string key)
         {
-            if (TryGet(key, out var text)) return text;
             mMissing.Add((key, Language));
             return key;
         }
 
-        public string Format(string key, params object[] args) => string.Format(Get(key), args);
         public (string Key, string Language)[] DrainMissing()
         {
             var report = mMissing.ToArray();
