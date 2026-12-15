@@ -4,6 +4,7 @@ using Unity.Entities;
 
 namespace NexusFramework.GAS.ECS
 {
+    /// <summary>消费正常结束请求，已被取消的技能不会再次执行结束回调。</summary>
     [UpdateInGroup(typeof(SGAbility))]
     [UpdateAfter(typeof(STryCancelAbility))]
     [DisableAutoCreation]
@@ -15,78 +16,29 @@ namespace NexusFramework.GAS.ECS
             state.RequireForUpdate<CAbilityInTryEnd>();
         }
 
+        /// <summary>退出查询后按技能来源清理激活标签，播放状态变更后再执行项目回调。</summary>
         public void OnUpdate(ref SystemState state)
         {
-            var ecb = new EntityCommandBuffer(Allocator.Temp);
-            var globalTimer = SystemAPI.GetSingletonRW<GlobalTimer>();
-            var cachedTimer = globalTimer.ValueRO;
-            var tagRemovalList = new NativeList<TagRemoval>(Allocator.Temp);
-            var pendingEnds = new NativeList<Entity>(Allocator.Temp);
-
-            foreach (var (_, baseInfo, ability) in SystemAPI.Query<RefRO<CAbilityInTryEnd>, RefRO<CAbilityBaseInfo>>()
-                         .WithEntityAccess())
+            var manager = state.EntityManager;
+            var timer = SystemAPI.GetSingleton<GlobalTimer>();
+            using var commands = new EntityCommandBuffer(Allocator.Temp);
+            using var pending = new NativeList<Entity>(Allocator.Temp);
+            foreach (var (_, _, ability) in SystemAPI.Query<RefRO<CAbilityInTryEnd>, RefRO<CAbilityBaseInfo>>().WithEntityAccess())
             {
-                var result = state.EntityManager.HasComponent<CAbilityActive>(ability);
-                if (result)
+                if (manager.HasComponent<CAbilityActive>(ability))
                 {
-                    ecb.RemoveComponent<CAbilityActive>(ability);
-                    CollectDynamicTagRemovals(state.EntityManager, ability, ref tagRemovalList);
-                    pendingEnds.Add(ability);
+                    commands.RemoveComponent<CAbilityActive>(ability);
+                    pending.Add(ability);
                 }
-
-                ecb.RemoveComponent<CAbilityInTryEnd>(ability);
+                commands.RemoveComponent<CAbilityInTryEnd>(ability);
             }
 
-            for (int i = tagRemovalList.Length - 1; i >= 0; i--)
-            {
-                var r = tagRemovalList[i];
-                var buf = state.EntityManager.GetBuffer<BTemporaryTag>(r.OwnerEntity);
-                buf.RemoveAt(r.BufferIndex);
-            }
-
-            tagRemovalList.Dispose();
-            ecb.Playback(state.EntityManager);
-
-            // ECB 播放后再执行 AbilityLogic.EndAbility（可能包含 Entity 创建等结构性变更）
-            foreach (var ability in pendingEnds)
-            {
-                if (state.EntityManager.HasComponent<MCAbilityLogic>(ability))
-                {
-                    var abilityLogic = state.EntityManager.GetComponentData<MCAbilityLogic>(ability);
-                    abilityLogic.logic?.EndAbility(cachedTimer);
-                }
-            }
-
-            ecb.Dispose();
-            pendingEnds.Dispose();
-        }
-
-        struct TagRemoval
-        {
-            public Entity OwnerEntity;
-            public int BufferIndex;
-        }
-
-        private static void CollectDynamicTagRemovals(EntityManager entityManager, Entity source, ref NativeList<TagRemoval> removalList)
-        {
-            bool hasActivationOwnedTags = entityManager.HasComponent<CAbilityActivationOwnedTags>(source);
-            if (hasActivationOwnedTags)
-            {
-                var activationOwnedTags = entityManager.GetComponentData<CAbilityActivationOwnedTags>(source);
-                var abilityBaseInfo = entityManager.GetComponentData<CAbilityBaseInfo>(source);
-                foreach (var tag in activationOwnedTags.tags)
-                {
-                    var tempTags = entityManager.GetBuffer<BTemporaryTag>(abilityBaseInfo.Owner);
-                    for (var i = 0; i < tempTags.Length; i++)
-                    {
-                        if (tempTags[i].tag == tag && tempTags[i].source == source)
-                        {
-                            removalList.Add(new TagRemoval { OwnerEntity = abilityBaseInfo.Owner, BufferIndex = i });
-                            break;
-                        }
-                    }
-                }
-            }
+            // 回调可能创建或销毁实体，不能在标签清理和状态变更之间调用。
+            CleanupAbilityHelper.RemoveActivationTags(manager, pending);
+            commands.Playback(manager);
+            foreach (var ability in pending)
+                if (manager.HasComponent<MCAbilityLogic>(ability))
+                    manager.GetComponentObject<MCAbilityLogic>(ability)?.logic?.EndAbility(timer);
         }
     }
 }

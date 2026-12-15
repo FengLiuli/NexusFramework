@@ -4,6 +4,7 @@ using System.Linq;
 
 namespace NexusFramework.GAS.ECS
 {
+    /// <summary>时间轴 Cue 的逻辑键、参数与过滤条件，由执行技能所属宿主解析。</summary>
     public class XParamCue : XParam
     {
         [BeanField(nameof(SetRequiredTags), Order = 1)]
@@ -61,9 +62,13 @@ namespace NexusFramework.GAS.ECS
             ImmunityTags = immunityTags != null ? immunityTags.ToList() : new List<int>();
         }
 
-        public GameplayCueConfig GetCueConfig()
+        /// <summary>旧工具显式使用静态目录转换 Cue。</summary>
+        public GameplayCueConfig GetCueConfig() => GetCueConfig(null);
+
+        /// <summary>使用所属宿主的 Cue 配对生成实例配置，不跨宿主查找。</summary>
+        internal GameplayCueConfig GetCueConfig(BattleTypeRegistry types)
         {
-            var cueType = CueHelper.GetCueType(CueType);
+            var cueType = types == null ? CueHelper.GetCueType(CueType) : types.Cues.GetCueType(CueType);
             return new GameplayCueConfig(cueType, Param,
                 RequiredTags.ToArray(), Array.Empty<int>(), Array.Empty<int>(),
                 Array.Empty<int>(), Array.Empty<int>(), ImmunityTags.ToArray());

@@ -3,8 +3,20 @@ using Unity.Entities;
 
 namespace NexusFramework.GAS.ECS
 {
+    /// <summary>按技能或效果来源清理战斗资源，保留其他来源的同名标签。</summary>
     internal static class CleanupAbilityHelper
     {
+        /// <summary>消费已退出查询的技能列表；按来源移除全部激活标签，不缓存可能失效的缓冲索引。</summary>
+        internal static void RemoveActivationTags(EntityManager manager, NativeList<Entity> pending)
+        {
+            foreach (var ability in pending)
+            {
+                if (!manager.HasComponent<CAbilityActivationOwnedTags>(ability) || !manager.HasComponent<CAbilityBaseInfo>(ability)) continue;
+                var owner = manager.GetComponentData<CAbilityBaseInfo>(ability).Owner;
+                RemoveSourcedTags(manager, owner, ability);
+            }
+        }
+
         internal static void DestroyAbility(EntityManager em, Entity ability, GlobalTimer timer)
         {
             if (!em.Exists(ability)) return;

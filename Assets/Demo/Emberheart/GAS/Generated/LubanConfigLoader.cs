@@ -23,6 +23,12 @@ namespace NexusFramework.GAS.Config
     /// </summary>
     public class LubanConfigLoader : IConfigLoader
     {
+        private readonly BattleTypeRegistry _types;
+        /// <summary>无宿主兼容入口，使用显式静态注册。</summary>
+        public LubanConfigLoader() { }
+        /// <summary>只从指定宿主的配对目录转换表格和多态参数。</summary>
+        public LubanConfigLoader(BattleTypeRegistry types) => _types = types ?? throw new ArgumentNullException(nameof(types));
+
         public bool Initialized { get; set; }
         void ICanInit.Init() => Initialized = true;
         void ICanInit.Deinit() => Initialized = false;
@@ -572,7 +578,7 @@ namespace NexusFramework.GAS.Config
                 var param = CreateAbilityLogicParam(logicData);
                 if (param == null) return Array.Empty<AbilityComponentConfig>();
                 var logicTypeName = logicData.GetType().Name;
-                configs.Add(new MCConfAbilityLogic
+                configs.Add(_types == null ? MCConfAbilityLogic.FromLegacy(logicTypeName, param) : new MCConfAbilityLogic
                 {
                     AbilityLogicType = logicTypeName,
                     Param = param
@@ -595,7 +601,7 @@ namespace NexusFramework.GAS.Config
             }
 
             var cueTypeName = data.CueLogic.GetType().Name;
-            var cueLogicType = CueHelper.GetCueType(cueTypeName);
+            var cueLogicType = (_types == null ? CueHelper.GetCueType(cueTypeName) : _types.Cues.GetCueType(cueTypeName));
             if (cueLogicType == null)
             {
                 Debug.LogError($"[LubanConfigLoader] Cue类型未注册: {cueTypeName}.");
@@ -644,7 +650,7 @@ namespace NexusFramework.GAS.Config
             }
 
             var mmcTypeName = data.MmcLogic.GetType().Name;
-            var mmcLogicType = GasMmcHelper.GetMmcType(mmcTypeName);
+            var mmcLogicType = (_types == null ? GasMmcHelper.GetMmcType(mmcTypeName) : _types.Mmcs.GetLogicType(mmcTypeName));
             var param = CreateMmcParam(data.MmcLogic);
             if (mmcLogicType == null || param == null) return null;
 
@@ -764,7 +770,7 @@ namespace NexusFramework.GAS.Config
                     continue;
                 }
                 var logicTypeName = row.AbilityLogic.GetType().Name;
-                if (AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName) == null)
+                if ((_types == null ? AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName) : _types.Abilities.GetParamType(logicTypeName)) == null)
                 {
                     problems.Add($"技能 {row.ID}('{row.Name}') 的逻辑 '{logicTypeName}' 在运行时不可用（缺少实现或未注册）");
                 }
@@ -813,7 +819,7 @@ namespace NexusFramework.GAS.Config
         {
             if (logicData == null) return null;
             var logicTypeName = logicData.GetType().Name;
-            var paramType = AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName);
+            var paramType = (_types == null ? AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName) : _types.Abilities.GetParamType(logicTypeName));
             if (paramType == null)
             {
                 Debug.LogError($"[LubanConfigLoader] AbilityLogic '{logicTypeName}' 的参数类型未注册，参数将丢失");
@@ -826,7 +832,7 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            return XParamFiller.FillLogicParam(param, logicData);
+            return XParamFiller.FillLogicParam(param, logicData, _types);
         }
 
         /// <summary>创建 Cue 参数实例</summary>
@@ -834,7 +840,7 @@ namespace NexusFramework.GAS.Config
         {
             if (cueData == null) return null;
             var cueTypeName = cueData.GetType().Name;
-            var paramType = CueHelper.GetCueLogicParamType(cueTypeName);
+            var paramType = (_types == null ? CueHelper.GetCueLogicParamType(cueTypeName) : _types.Cues.GetCueLogicParamType(cueTypeName));
             if (paramType == null)
             {
                 Debug.LogError($"[LubanConfigLoader] Cue '{cueTypeName}' 的参数类型未注册，参数将丢失");
@@ -847,7 +853,7 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            return XParamFiller.FillLogicParam(param, cueData);
+            return XParamFiller.FillLogicParam(param, cueData, _types);
         }
 
         /// <summary>创建 MMC 参数实例</summary>
@@ -855,7 +861,7 @@ namespace NexusFramework.GAS.Config
         {
             if (mmcData == null) return null;
             var mmcTypeName = mmcData.GetType().Name;
-            var paramType = GasMmcHelper.GetMmcParamType(mmcTypeName);
+            var paramType = (_types == null ? GasMmcHelper.GetMmcParamType(mmcTypeName) : _types.Mmcs.GetParamType(mmcTypeName));
             if (paramType == null)
             {
                 Debug.LogError($"[LubanConfigLoader] MMC '{mmcTypeName}' 的参数类型未注册，参数将丢失");
@@ -868,7 +874,7 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            return XParamFiller.FillLogicParam(param, mmcData);
+            return XParamFiller.FillLogicParam(param, mmcData, _types);
         }
 
         /// <summary>创建 AbilityTask 参数实例</summary>
@@ -876,7 +882,7 @@ namespace NexusFramework.GAS.Config
         {
             if (taskData == null) return null;
             var taskTypeName = taskData.GetType().Name;
-            var paramType = AbilityLogicFactory.GetAbilityTaskParamType(taskTypeName);
+            var paramType = (_types == null ? AbilityLogicFactory.GetAbilityTaskParamType(taskTypeName) : _types.Tasks.GetParamType(taskTypeName));
             if (paramType == null)
             {
                 Debug.LogError($"[LubanConfigLoader] AbilityTask '{taskTypeName}' 的参数类型未注册，参数将丢失");
@@ -889,7 +895,7 @@ namespace NexusFramework.GAS.Config
                 return null;
             }
 
-            return XParamFiller.FillLogicParam(param, taskData);
+            return XParamFiller.FillLogicParam(param, taskData, _types);
         }
 
     }

@@ -10,16 +10,23 @@ using UnityEngine;
 
 namespace NexusFramework.GAS
 {
+    /// <summary>装配当前 GAS 宿主，将配置解析为提交给 ECS/Battle 的战斗请求。</summary>
     public abstract class GASArchitecture : Architecture
     {
         private readonly Dictionary<int, BattleAttributeSet> _configuredAttributeSets = new();
+        private readonly CueService _cueService = new();
+
+        /// <summary>加载器、技能工厂与时间轴共享本宿主目录，不跨架构解析名称。</summary>
+        public BattleTypeRegistry BattleTypes => _cueService.Types;
 
         protected GASArchitecture() { }
         protected GASArchitecture(byte id) : base(id) { }
         public override string ArchitectureType => "GAS";
-        protected virtual IConfigLoader CreateConfigLoader() => new JsonConfigLoader();
+        /// <summary>为默认 JSON 路径绑定本宿主的类型目录。</summary>
+        protected virtual IConfigLoader CreateConfigLoader() => new JsonConfigLoader(BattleTypes);
         protected virtual float BattleFixedStep => Time.fixedDeltaTime;
 
+        /// <summary>注册生产服务和绑定同一类型目录的配置加载器。</summary>
         protected override void RegisterComponents()
         {
             var runtime = new ECSRuntimeService();
@@ -33,10 +40,11 @@ namespace NexusFramework.GAS
             RegisterService(battle);
             RegisterService<IAbilityWorldService>(battle);
             RegisterModel(new ConfigModel());
-            RegisterService(new CueService());
+            RegisterService(_cueService);
             RegisterUtility(CreateConfigLoader());
         }
 
+        /// <summary>安装启动时的标签、属性定义与战斗执行器，成功后锁定两项目录。</summary>
         protected override void OnInitialized()
         {
             var config = GetModel<ConfigModel>();
@@ -44,7 +52,7 @@ namespace NexusFramework.GAS
             foreach (var node in config.GetTagHierarchy().Tags ?? System.Array.Empty<TagNode>())
                 if (node.Code > 0 && TagKey.TryNormalize(node.Name, out var key, out _)) tags.Add(node.Code, key);
             var battle = Battle;
-            battle.Install(BattleFixedStep, config, tags);
+            battle.Install(BattleFixedStep, config, tags, BattleTypes);
             foreach (var entry in config.GetAttributeSetDefinitions())
             {
                 if (entry.Value.Attributes == null) continue;
@@ -53,14 +61,17 @@ namespace NexusFramework.GAS
                     throw new System.InvalidOperationException($"Invalid or duplicate GAS attribute set code {set.Set} (config ID {entry.Key}).");
                 _configuredAttributeSets.Add(entry.Key, set);
             }
+            config.SealStartupDefinitions();
         }
 
         public bool TryBeginFrame() => GetService<ECSRuntimeService>()?.TryBeginFrame() == true;
         public void EndFrame(float elapsedSeconds) => GetService<ECSRuntimeService>().EndFrame(elapsedSeconds);
 
+        /// <summary>以指定 ASC 配置排入创建；解析失败时不创建 Carrier。</summary>
         public CarrierBatchResult RequestCreateGASCarrier(string typeName, int ascId = 0, GameObject go = null) =>
             Battle.CreateConfigured(typeName, DescribeAsc(ascId), go);
 
+        /// <summary>以指定 ASC 配置启用已有根；解析失败时不修改该根。</summary>
         public CarrierBatchResult RequestEnableGASCarrier(CarrierTarget target, int ascId = 0, GameObject go = null) =>
             Battle.EnableConfigured(target, DescribeAsc(ascId), go);
 
@@ -89,18 +100,26 @@ namespace NexusFramework.GAS
 
         private BattleRuntime Battle => GetService<BattleRuntime>();
 
+        /// <summary>解析角色配置；未知非零编号或缺失引用不能生成角色定义。</summary>
         private BattleActorDefinition DescribeAsc(int ascId)
         {
             var model = GetModel<ConfigModel>();
             var config = model.GetAscConfig(ascId);
-            if (!config.HasValue) return new BattleActorDefinition(1);
+            // 表格可显式定义 0；只有缺省的 0 才表示无配置的一级角色。
+            if (!config.HasValue) return ascId == 0 ? new BattleActorDefinition(1) : null;
             var asc = config.Value;
             var sets = new List<BattleAttributeSet>();
             foreach (var setId in asc.AttrSetIds ?? System.Array.Empty<int>())
-                if (_configuredAttributeSets.TryGetValue(setId, out var set)) sets.Add(set);
+            {
+                if (!_configuredAttributeSets.TryGetValue(setId, out var set)) return null;
+                sets.Add(set);
+            }
             var abilities = new Dictionary<int, AbilityComponentConfig[]>();
             foreach (var id in asc.AbilityIds ?? System.Array.Empty<int>())
-                if (model.GetAbilityConfig(id) is { Length: > 0 } entries) abilities.TryAdd(id, entries);
+            {
+                if (model.GetAbilityConfig(id) is not { Length: > 0 } entries) return null;
+                abilities.TryAdd(id, entries);
+            }
             return new BattleActorDefinition(asc.Level, sets, asc.Tags, abilities);
         }
 

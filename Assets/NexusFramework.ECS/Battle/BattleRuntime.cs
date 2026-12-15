@@ -10,6 +10,7 @@ using Status = NexusFramework.DataCarrier.CarrierOperationStatus;
 
 namespace NexusFramework.GAS.ECS
 {
+    /// <summary>把 GAS 请求交给 Carrier 所属 World 执行，并只从已发布快照提供查询。</summary>
     public sealed partial class BattleRuntime : AbstractService, IAbilityWorldService
     {
         private readonly ECSRuntimeService _runtime;
@@ -19,12 +20,18 @@ namespace NexusFramework.GAS.ECS
 
         EntityManager IAbilityWorldService.EntityManager => _runtime.Entities;
 
-        public void Install(float fixedStep, IAbilityConfigProvider configuration, IReadOnlyDictionary<int, string> tagCodes = null)
+        /// <summary>兼容未提供类型目录的独立 ECS 宿主。</summary>
+        public void Install(float fixedStep, IAbilityConfigProvider configuration, IReadOnlyDictionary<int, string> tagCodes = null) =>
+            Install(fixedStep, configuration, tagCodes, null);
+
+        /// <summary>安装本 World 的战斗系统与配对目录，不接管目录生命周期。</summary>
+        public void Install(float fixedStep, IAbilityConfigProvider configuration, IReadOnlyDictionary<int, string> tagCodes,
+            BattleTypeRegistry types)
         {
             if (_execution != null) throw new InvalidOperationException("Battle execution is already installed.");
             if (float.IsNaN(fixedStep) || float.IsInfinity(fixedStep) || fixedStep <= 0f)
                 throw new ArgumentOutOfRangeException(nameof(fixedStep));
-            var execution = new Execution(_runtime, Architecture, fixedStep, configuration, tagCodes);
+            var execution = new Execution(_runtime, Architecture, fixedStep, configuration, tagCodes, types);
             _runtime.AttachExtension(execution);
             _execution = execution;
         }
@@ -35,10 +42,13 @@ namespace NexusFramework.GAS.ECS
         public CarrierBatchResult Create(string typeKey, int level = 1) =>
             CreateConfigured(typeKey, new BattleActorDefinition(level));
 
-        public CarrierBatchResult ApplyEffect(CarrierTarget target, GameplayEffectComponentConfig[] configuration, CarrierTarget? source = null) =>
-            configuration == null || configuration.Length == 0
-                ? CarrierBatchResult.Rejected
-                : _runtime.SubmitExtension(new EffectCommand(target, source, configuration));
+        /// <summary>先复制并验证效果组件，再排队；无效定义不分配效果实体。</summary>
+        public CarrierBatchResult ApplyEffect(CarrierTarget target, GameplayEffectComponentConfig[] configuration, CarrierTarget? source = null)
+        {
+            if (_execution == null || configuration == null || configuration.Length == 0) return CarrierBatchResult.Rejected;
+            var command = new EffectCommand(target, source, configuration);
+            return _execution.CanApply(command.Configuration) ? _runtime.SubmitExtension(command) : CarrierBatchResult.Rejected;
+        }
 
         public bool TryGetLevel(int carrierId, out int level)
         {
@@ -60,13 +70,16 @@ namespace NexusFramework.GAS.ECS
                 (Definition, Presentation) = (definition, presentation);
         }
 
+        /// <summary>效果命令只持有本次请求的独立配方。</summary>
         private sealed class EffectCommand : CarrierExtensionCommand
         {
             internal readonly GameplayEffectComponentConfig[] Configuration;
+            /// <summary>捕获效果、来源和目标，不共享嵌套的外部参数。</summary>
             internal EffectCommand(CarrierTarget target, CarrierTarget? source, GameplayEffectComponentConfig[] configuration)
-                : base(target, source) => Configuration = (GameplayEffectComponentConfig[])configuration.Clone();
+                : base(target, source) => Configuration = BattleDefinitionCopy.Effect(configuration);
         }
 
+        /// <summary>持有单个 World 的战斗资源，在 Carrier 执行阶段消费命令并收集发布事件。</summary>
         private sealed partial class Execution : ICarrierWorldExtension
         {
             private readonly ECSRuntimeService _runtime;
@@ -85,16 +98,29 @@ namespace NexusFramework.GAS.ECS
             private double _logicTime;
             private double _frameTime;
 
-            internal Execution(ECSRuntimeService runtime, IArchitecture architecture, float fixedStep, IAbilityConfigProvider configuration,
-                IReadOnlyDictionary<int, string> tagCodes) =>
-                (_runtime, _architecture, _fixedStep, _configuration, _tagCodes) =
-                    (runtime, architecture, fixedStep, configuration, tagCodes ?? new Dictionary<int, string>());
+            private readonly BattleTypeRegistry _types;
 
+            /// <summary>捕获 World 的启动参数；标签代码表不再受传入字典的后续改动影响。</summary>
+            internal Execution(ECSRuntimeService runtime, IArchitecture architecture, float fixedStep, IAbilityConfigProvider configuration,
+                IReadOnlyDictionary<int, string> tagCodes, BattleTypeRegistry types)
+            {
+                _types = types;
+                (_runtime, _architecture, _fixedStep, _configuration) = (runtime, architecture, fixedStep, configuration);
+                var codes = new Dictionary<int, string>();
+                if (tagCodes != null)
+                    foreach (var pair in tagCodes) codes.Add(pair.Key, pair.Value);
+                _tagCodes = codes;
+            }
+
+            /// <summary>判断标签代码是否属于这个 World 的启动定义。</summary>
+            internal bool HasTagCode(int code) => _tagCodes.ContainsKey(code);
+
+            /// <summary>安装执行系统，让技能和标签解析共同绑定当前 World。</summary>
             public void Initialize(World world)
             {
                 _world = world;
                 var manager = world.EntityManager;
-                AbilityLogicFactory.BindWorld(manager, _architecture, _configuration, _presentation);
+                AbilityLogicFactory.BindWorld(manager, _architecture, _configuration, _presentation, _types);
                 BattleTags.Install(manager, (ECSTagService)_architecture.GetService<ITagService>(), _tagCodes);
                 _timer = manager.CreateSingleton<GlobalTimer>();
                 _tagMap = manager.CreateSingleton<SingletonGameplayTagMap>();
@@ -196,25 +222,34 @@ namespace NexusFramework.GAS.ECS
                 _notifications.Clear();
             }
 
+            /// <summary>回收战斗实体与 World 所有的表现绑定；移除 Cue 时仍可解析原绑定。</summary>
             public void Shutdown()
             {
-                if (_world is not { IsCreated: true }) return;
-                var manager = _world.EntityManager;
-                var timer = manager.Exists(_timer) ? manager.GetComponentData<GlobalTimer>(_timer) : default;
-                using var rootsQuery = manager.CreateEntityQuery(ComponentType.ReadOnly<CAscBasicData>());
-                using var roots = rootsQuery.ToEntityArray(Allocator.Temp);
                 try
                 {
-                    foreach (var root in roots) SDestroyEffects.ReclaimCarrier(manager, root, timer);
+                    if (_world is not { IsCreated: true }) return;
+                    var manager = _world.EntityManager;
+                    try
+                    {
+                        var timer = manager.Exists(_timer) ? manager.GetComponentData<GlobalTimer>(_timer) : default;
+                        using var rootsQuery = manager.CreateEntityQuery(ComponentType.ReadOnly<CAscBasicData>());
+                        using var roots = rootsQuery.ToEntityArray(Allocator.Temp);
+                        // 所有根共用这份绑定，回收一个根时不能提前解除其他 Cue 依赖的表现对象。
+                        foreach (var root in roots) SDestroyEffects.ReclaimCarrier(manager, root, timer);
+                    }
+                    finally
+                    {
+                        if (manager.Exists(_tagMap))
+                        {
+                            var map = manager.GetComponentData<SingletonGameplayTagMap>(_tagMap).Map;
+                            if (map.IsCreated) map.Dispose();
+                            manager.DestroyEntity(_tagMap);
+                        }
+                    }
                 }
                 finally
                 {
-                    if (manager.Exists(_tagMap))
-                    {
-                        var map = manager.GetComponentData<SingletonGameplayTagMap>(_tagMap).Map;
-                        if (map.IsCreated) map.Dispose();
-                        manager.DestroyEntity(_tagMap);
-                    }
+                    _presentation.Clear();
                 }
             }
         }

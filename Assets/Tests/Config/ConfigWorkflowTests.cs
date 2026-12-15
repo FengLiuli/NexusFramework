@@ -8,6 +8,7 @@ using NUnit.Framework;
 
 namespace NexusFramework.GAS.Tests.Config
 {
+    /// <summary>验证配置入口与生产战斗宿主之间的装配和发布。</summary>
     [TestFixture]
     public class ConfigWorkflowTests
     {
@@ -58,16 +59,16 @@ namespace NexusFramework.GAS.Tests.Config
             }
         }
 
+        /// <summary>使用生产宿主的 JSON 目录解析并执行缩放、费用和冷却。</summary>
         [Test]
         public void JsonComponentsApplyMagnitudeAndChargeAbilityWithCooldown()
         {
             using var host = new JsonHost();
             host.Initialize();
             var model = host.GetModel<ConfigModel>();
-            var loader = new JsonConfigLoader();
-            GasMmcHelper.RegisterMmc("test.json.scale", typeof(MMCScalableFloat), typeof(MmcParaFloatScale));
-            AbilityLogicFactory.Register("test.json.cast", typeof(Runtime.ProductionGASRegressionTests.ImmediateCostLogic));
-            AbilityLogicFactory.RegisterAbilityLogicParam("test.json.cast", typeof(XParamNone));
+            var loader = host.GetUtility<IConfigLoader>();
+            host.BattleTypes.Mmcs.Register("test.json.scale", typeof(MMCScalableFloat), typeof(MmcParaFloatScale));
+            host.BattleTypes.Abilities.Register("test.json.cast", typeof(Runtime.ProductionGASRegressionTests.ImmediateCostLogic), typeof(XParamNone));
             var effect = loader.ParseGameplayEffect(@"{""Modifiers"":[{""AttrSetCode"":1,""AttrCode"":2,
                 ""Operation"":""Add"",""Magnitude"":4,""MMC"":{""Type"":""test.json.scale"",""K"":2,""B"":-1}}]}");
             var ability = loader.ParseAbility(@"{""Code"":9,""Type"":""test.json.cast"",""Level"":1,

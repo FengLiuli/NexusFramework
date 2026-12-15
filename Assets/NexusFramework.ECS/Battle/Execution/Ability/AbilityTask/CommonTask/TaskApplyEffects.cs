@@ -16,6 +16,7 @@ namespace NexusFramework.GAS.ECS
         {
         }
 
+        /// <summary>按当前技能的 World 获取目标捕获器，并在使用前注入绑定与参数。</summary>
         public override void InitParameters(XParam parameter)
         {
             base.InitParameters(parameter);
@@ -23,7 +24,7 @@ namespace NexusFramework.GAS.ECS
                 return;
 
             // 注入解析器使 CatchAreaBox3D 之类的空间捕获可用
-            _catcher = TargetCatcherHelper.TryCreateTargetCatcher(Parameter.CatcherType, Logic.TargetResolver);
+            _catcher = TargetCatcherHelper.TryCreateTargetCatcher(Parameter.CatcherType, Logic.TargetResolver, Logic.Types);
 
             if (_catcher != null && Parameter.Param != null)
                 _catcher.InitParameters(Parameter.Param);

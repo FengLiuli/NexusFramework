@@ -4,6 +4,7 @@ using Unity.Entities;
 
 namespace NexusFramework.GAS.ECS
 {
+    /// <summary>依次判定并处理本轮技能激活，使用所属 World 的标签语义。</summary>
     [UpdateInGroup(typeof(SGAbility))]
     [DisableAutoCreation]
     public partial struct STryActivateAbility : ISystem
@@ -15,6 +16,7 @@ namespace NexusFramework.GAS.ECS
             state.RequireForUpdate<SingletonGameplayTagMap>();
         }
 
+        /// <summary>逐项消费本轮激活请求，并在下一项判定前应用已触发的战斗副作用。</summary>
         public void OnUpdate(ref SystemState state)
         {
             var manager = state.EntityManager;
@@ -43,7 +45,7 @@ namespace NexusFramework.GAS.ECS
 
                 using var commands = new EntityCommandBuffer(Allocator.Temp);
                 commands.AddComponent<CAbilityActive>(ability);
-                CancelAbilitiesWithTags(manager, tagMap, commands, ability);
+                CancelAbilitiesWithTags(manager, tagMap, commands, ability, tags);
                 commands.Playback(manager);
                 GASInternalBridge.GetFor(manager)?.Enqueue(new AbilityActivatedEvent { Owner = info.Owner, AbilityCode = info.Code });
                 if (!manager.HasComponent<MCAbilityLogic>(ability)) continue;
@@ -60,9 +62,15 @@ namespace NexusFramework.GAS.ECS
         {
         }
 
+        /// <summary>检查逻辑完整性与激活资格；阻止损坏的托管组件产生成功事件或标签副作用。</summary>
         private static AbilityActivationResult CanActivateAbility(EntityManager entityManager, SingletonGameplayTagMap tagMap,
             Entity ability, BattleTags.Context tags, CooldownPass cooldowns)
         {
+            // 无声明的纯数据技能不需要托管逻辑；已声明但失效的实例不能激活。
+            if (entityManager.HasComponent<MCAbilityLogic>(ability) &&
+                entityManager.GetComponentObject<MCAbilityLogic>(ability)?.logic == null)
+                return AbilityActivationResult.FailOtherReason;
+
             if (entityManager.HasComponent<CAbilityActive>(ability))
                 return AbilityActivationResult.FailHasActivated;
 
@@ -78,6 +86,7 @@ namespace NexusFramework.GAS.ECS
             return AbilityActivationResult.Success;
         }
 
+        /// <summary>检查所有者的激活条件，以及其他活跃技能对当前技能的阻挡。</summary>
         private static bool CheckGameplayTagsValidToActivate(EntityManager entityManager, SingletonGameplayTagMap tagMap, Entity ability, BattleTags.Context tags)
         {
             var owner = entityManager.GetComponentData<CAbilityBaseInfo>(ability).Owner;
@@ -106,7 +115,7 @@ namespace NexusFramework.GAS.ECS
                 if (!entityManager.HasComponent<CBlockAbilityWithTags>(otherAbility)) continue;
 
                 var blockTags = entityManager.GetComponentData<CBlockAbilityWithTags>(otherAbility);
-                if (AbilityHasAnyTags(entityManager, tagMap, ability, blockTags.tags))
+                if (AbilityHasAnyTags(entityManager, tagMap, ability, blockTags.tags, tags))
                 {
                     notBlockedByOtherAbility = false;
                     break;
@@ -116,14 +125,17 @@ namespace NexusFramework.GAS.ECS
             return hasAllTags && notHasAnyTags && notBlockedByOtherAbility;
         }
 
-        private static bool AbilityHasAnyTags(EntityManager entityManager, SingletonGameplayTagMap tagMap, Entity ability, NativeArray<int> tags)
+        /// <summary>判断候选技能的任一资产标签是否匹配查询标签；无资产标签时不匹配。</summary>
+        private static bool AbilityHasAnyTags(EntityManager entityManager, SingletonGameplayTagMap tagMap, Entity ability,
+            NativeArray<int> tags, BattleTags.Context context)
         {
             if (!entityManager.HasComponent<CAbilityAssetTags>(ability)) return false;
 
             var assetTags = entityManager.GetComponentData<CAbilityAssetTags>(ability);
+            // 只有未安装生产标签上下文的旧 World 才读取旧标签表。
             foreach (var tag in tags)
                 foreach (var assetTag in assetTags.tags)
-                    if (GasTagHelper.HasTag(tagMap, assetTag, tag))
+                    if (context != null ? context.Matches(assetTag, tag) : GasTagHelper.HasTag(tagMap, assetTag, tag))
                         return true;
             return false;
         }
@@ -237,7 +249,9 @@ namespace NexusFramework.GAS.ECS
             }
         }
 
-        private static void CancelAbilitiesWithTags(EntityManager entityManager, SingletonGameplayTagMap tagMap, EntityCommandBuffer ecb, Entity ability)
+        /// <summary>对同一所有者符合标签条件的其他活跃技能排入取消命令，不直接修改技能实例。</summary>
+        private static void CancelAbilitiesWithTags(EntityManager entityManager, SingletonGameplayTagMap tagMap,
+            EntityCommandBuffer ecb, Entity ability, BattleTags.Context context)
         {
             if (!entityManager.HasComponent<CCancelAbilityWithTags>(ability)) return;
 
@@ -253,7 +267,7 @@ namespace NexusFramework.GAS.ECS
                 if (!entityManager.HasComponent<CAbilityActive>(otherAbility)) continue;
                 if (entityManager.HasComponent<CAbilityInTryCancel>(otherAbility)) continue;
 
-                if (AbilityHasAnyTags(entityManager, tagMap, otherAbility, cancelTags.tags))
+                if (AbilityHasAnyTags(entityManager, tagMap, otherAbility, cancelTags.tags, context))
                 {
                     ecb.AddComponent<CAbilityInTryCancel>(otherAbility);
                 }

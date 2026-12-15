@@ -2,9 +2,7 @@
 
 最后编辑版本：2.2.0
 
-**从旧版升级时请核对 API 迁移说明。** 现行示例见 [GAS 指南](https://github.com/FengLiuli/NexusFramework/blob/gas-v2.2.0/docs/guides/G003-gas-quickstart.md)。本页的旧 API 示例仅为 2.1.0 历史参考。
-
-**从 2.0.0 升级需迁移公共 API，并将 Core 同步升级到 2.1.0。** 参见 [2.1.0 变更日志](./CHANGELOG.md)。
+当前说明面向本仓库配套的 Core、ECS、GAS 源码。下方 Git 标签是已发布基线，本轮宿主目录和严格校验尚未随这些标签发布。请成套使用相同源码版本，不要将工作区的 GAS 与旧 ECS 混装。
 
 `com.nexusframework.gas` —— 基于 NexusFramework Core 与 Unity DOTS/ECS 的 Gameplay Ability System，提供属性（Attribute）、效果（GameplayEffect）、能力（Ability）、Tag、Cue 与 MMC 的完整管线。
 
@@ -24,193 +22,35 @@
 }
 ```
 
-## 2.1.0 历史依赖与示例
+## 当前接入
 
-| 项 | 要求 |
-|---|---|
-| Unity | 2022.3.0f1 或更高 |
-| `com.nexusframework.core` | 2.1.0 |
-| `com.unity.entities` | 1.3.15 |
-| `com.unity.mathematics` | 1.3.2 |
-| `com.unity.collections` | 2.5.7 |
-| `com.unity.burst` | 1.8.19 |
+`GASArchitecture` 负责配置、服务和表现装配，`BattleRuntime` 在同一个 ECS Carrier 根执行。角色不是另一个独立 ASC ID：用创建回执取得 Carrier ID，后续请求和快照查询都使用这个 ID。
 
-运行时代码还会使用 Unity 内置模块 Physics、Audio、Animation、ParticleSystem 与 JsonSerialize，Unity 默认全部启用。
+1. 子类 `OnInit()` 中调用 `base.OnInit()`，在 `GetModel<ConfigModel>()` 登记标签、属性、ASC、技能与效果。`base.OnInitialized()` 安装启动目录；不要在启动后覆盖 `RegisterTagHierarchy` 或 `RegisterAttrSetDef`。
+2. 初始化宿主并用 `GetService<ICarrierService>().RegisterType("example:hero")` 注册角色类型。每次 `TryBeginFrame()` 成功后读取已发布状态、提交请求，最后用 `EndFrame(elapsedSeconds)` 封口。下一次成功开帧才发布快照、完成回执和派发事件。
+3. `RequestCreateGASCarrier(typeKey, ascId, gameObject)` 需分别检查创建和启用两项结果；对已存在的根用 `RequestEnableGASCarrier`。`Rejected` 表示未排队；`Queued` 不是玩法成功。激活用 `RequestActivateAbility`，再观察 `GASAbilityActivatedEvent`、`TryGetAttribute` 或标签。`RequestDestroyGASCarrier` 清理角色，宿主退出时 `Dispose()`。
 
-## 最小示例
+### 类型配对与配置来源
 
-以下示例不依赖 Luban/JSON：`JsonConfigLoader` 目前只实现了 `LoadRaw` 与 Tag 层级解析，因此用 `ConfigModel.Register*` 编程式注册配置。
+在宿主的 `OnInit()` 中，逻辑键和参数在本地目录一次登记。以下片段注册一个使用内置日志逻辑的别名，并将单条 JSON 定义交给模型：
 
 ```csharp
-using System.Collections;
-using NexusFramework;
-using NexusFramework.DataCarrier;
-using NexusFramework.GAS;
-using NexusFramework.GAS.Config;
-using NexusFramework.GAS.ECS;
-using NexusFramework.GAS.Models;
-using NexusFramework.GAS.Queries;
-using NexusFramework.GAS.Services;
-using UnityEngine;
-
-// 以下是已发布 GAS 2.1.0 的服务与 FixedStep 示例，不使用预览版的宿主帧 API。
-public sealed class MyGasArchitecture : GASArchitecture
-{
-    // 属性集、属性、ASC、效果和技能的 Code 各有用途；不要替代运行时角色 ID。
-    public const int AttrSetId = 1;
-    public const int HpCode = 1;
-    public const int HeroAscId = 1;
-    public const int DamageEffectId = 100;
-    public const int HitAbilityCode = 1001;
-
-    public MyGasArchitecture() : base() { }
-    public MyGasArchitecture(byte id) : base(id) { }
-
-    protected override void OnInit()
-    {
-        base.OnInit();
-
-        var config = GetModel<ConfigModel>();
-
-        // Tag 必须先在层级中注册，否则 AddTag / HasTag 会失败
-        config.RegisterTagHierarchy(new TagHierarchyData
-        {
-            Tags = new[]
-            {
-                new TagNode { Code = 1, Name = "State" },
-                new TagNode { Code = 2, Name = "State.Debuff" }
-            }
-        });
-
-        // 属性集：HP 初始 100，范围 [0, 9999]
-        config.RegisterAttrSetDef(AttrSetId, new AttrSetDef
-        {
-            AttrSetCode = AttrSetId,
-            Attributes = new[]
-            {
-                new AttrInitDef
-                {
-                    Code = HpCode,
-                    InitValue = 100f,
-                    UseMinValue = true, MinValue = 0f,
-                    UseMaxValue = true, MaxValue = 9999f
-                }
-            }
-        });
-
-        // ASC 预设：等级、初始 Tag、属性集、授予的技能
-        config.RegisterAscConfig(HeroAscId, new AscConfigData
-        {
-            Level = 1,
-            Tags = new[] { 1 },
-            AttrSetIds = new[] { AttrSetId },
-            AbilityIds = new[] { HitAbilityCode }
-        });
-
-        // Instant 效果：HP -25
-        config.RegisterEffect(DamageEffectId, new GameplayEffectComponentConfig[]
-        {
-            new ConfEffectBasicInfo { Name = "InstantDamage" },
-            new MCConfModifiers
-            {
-                modifierSettings = new[]
-                {
-                    new ModifierSetting
-                    {
-                        AttrSetCode = AttrSetId,
-                        AttrCode = HpCode,
-                        Operation = GEOperation.Minus,
-                        Magnitude = 25f,
-                        // 使用战斗运行时的 MMC 类型；MMCNone 表示按配置中的固定量计算。
-                        MMC = new NexusFramework.GAS.ECS.MMCConfig
-                        {
-                            MmcType = typeof(MMCNone)
-                        }
-                    }
-                }
-            }
-        });
-
-        // 技能：激活时对自身施加 DamageEffectId
-        config.RegisterAbility(HitAbilityCode, new AbilityComponentConfig[]
-        {
-            new ConfAbilityBaseInfo { Code = HitAbilityCode, Level = 1 },
-            new MCConfAbilityLogic
-            {
-                // 发布版会扫描内置逻辑并按短名注册。本例配置了技能，但下面直接施加效果以单独验收数值。
-                AbilityLogicType = nameof(ALApplyEffect),
-                Param = new XParamEffectIDs(new[] { DamageEffectId })
-            }
-        });
-    }
-}
-
-public sealed class GasQuickStart : MonoBehaviour
-{
-    private MyGasArchitecture mArchitecture;
-
-    private IEnumerator Start()
-    {
-        mArchitecture = new MyGasArchitecture();
-        mArchitecture.Initialize();
-
-        // 创建 Carrier 与 ECS Entity，并按 AscConfig 初始化属性、Tag 与技能
-        int hero = mArchitecture.CreateGASCarrier("Hero", MyGasArchitecture.HeroAscId);
-
-        // 用发布版自带的标签服务查询 ASC 预设赋予的 State 标签。
-        ITagService tags = mArchitecture.GetService<ITagService>();
-        bool hasState = tags.HasTag(hero, "State");
-
-        // 效果是异步的，由 FixedStep 管线处理
-        mArchitecture.GetService<EffectService>()
-            .ApplyEffect(MyGasArchitecture.DamageEffectId, hero, hero);
-
-        // 让该版本的固定步管线推进。等待五步仅用于冒烟示例，不是正式的完成协议。
-        for (int i = 0; i < 5; i++)
-            yield return new WaitForFixedUpdate();
-
-        var attributes = mArchitecture.GetService<AttributeService>();
-        // 按角色、属性集、属性 Code 读取当前值；HP 应从 100 降到 75。
-        float hp = attributes.GetCurrentValue(
-            hero, MyGasArchitecture.AttrSetId, MyGasArchitecture.HpCode);
-        Debug.Log($"HP={hp}, State={hasState}"); // 75, true
-
-        // 只读查询走 Query
-        float queried = mArchitecture.SendQuery(new QueryAttributeValue
-        {
-            Target = hero,
-            AttrSetCode = MyGasArchitecture.AttrSetId,
-            AttrCode = MyGasArchitecture.HpCode
-        });
-        Debug.Log($"Query HP={queried}");
-    }
-
-    // 本例手动构造架构，所以由同一个场景入口释放它拥有的 World。
-    private void OnDestroy() => mArchitecture?.Dispose();
-}
+// 需要 NexusFramework.GAS.Config、NexusFramework.GAS.Models 和 NexusFramework.GAS.ECS。
+BattleTypes.Abilities.Register("example.ability.log", typeof(ALDebugLog), typeof(XParamString));
+var loader = new JsonConfigLoader(BattleTypes);
+var ability = loader.ParseAbility(@"{""Code"":11,""Type"":""example.ability.log"",""Value"":""ready""}");
+if (ability == null) throw new System.InvalidOperationException("Invalid ability definition.");
+GetModel<ConfigModel>().RegisterAbility(11, ability);
 ```
 
-## 核心概念
-
-- **GASArchitecture**：GAS 子系统宿主，`OnInit` 中注册 `WorldService`、`TimerService`、`EventBridgeService`、`EffectService`、`AbilityService`、`CueService`、`AttributeService`、`ConfigModel`、`GASEntityMapModel` 与配置加载器。
-- **Carrier / ASC**：Carrier 是 Core 的 `int` 句柄；`CreateGASCarrier` 在其上创建 ECS Entity 并挂载属性集、效果、技能与 Tag 缓冲。
-- **Effect**：通过 `EffectService.ApplyEffect(configId, target, source)` 施加，由 FixedStep ECS 管线异步执行。
-- **Ability**：通过 `AbilityService.GrantAbility / TryActivate / TryEnd / TryCancel / RemoveAbility` 管理。
-- **Attribute**：`AttributeService` 读写基础值与当前值；查询可用 `QueryAttributeValue`。
-- **Tag**：由 `GetService<ITagService>()` 返回的 `ITagService` 管理，点分层级匹配。
-- **Cue / MMC**：表现层与数值计算的扩展点，分别通过 `CueService` / `CueHelper` 与 `GasMmcHelper` 注册。
-
-## 关键约束
-
-- `GASArchitecture` 用工厂创建时，子类必须提供 `public (byte instanceId)` 构造函数；直接 `new` 则必须手动调用 `Initialize()`。
-- `EffectService.ApplyEffect` 是异步的：施加后需要等待若干 FixedStep 才能读到更新后的属性值。
-- `SetBaseValue` 只标记 Dirty，`CurrentValue` 在下一个固定帧由 ECS 系统重算。
-- Tag 必须先在 `TagHierarchyData` 中注册；层级由点分名推导。
-- 事件桥接发送的是 ECS 事件（如 `NexusFramework.GAS.ECS.AttributeChangedEvent`）；订阅时注意 `Target` 是 `Entity`，需用 `GASEntityMapModel.GetCarrierId` 反查 Carrier。
-- `AbilityLogicBase` 的 `CreateGameplayEffectEntity` / `ApplyGameplayEffectTo` 是程序集内部方法，包外自定义 AbilityLogic 不能调用。
-- `NexusFramework.GAS.Config.MMCConfig` 与 `NexusFramework.GAS.ECS.MMCConfig` 是不同类型，示例中使用全限定名避免歧义。
+- `BattleTypes` 与 `GetService<CueService>().Types` 是同一份目录。`Abilities`、`Tasks`、`Mmcs`、`Catchers` 与 `Cues` 分开登记。默认 JSON 加载器和 `new LubanConfigLoader(BattleTypes)` 只查指定目录。无参加载器供使用静态注册的旧工具，不是生产回退机制。
+- C# 直接传组件；JSON 支持有限的单行组合；Luban 需运行表生成和 `NF.GAS > Generate > LubanConfigLoader`；可选的 NF.Config 在包合并后调用 `GasTableConfiguration.ReadCombat`，再在 `OnInit()` 中 `snapshot.InstallDuringInitialization(this)`。模型与 ECS 共用战斗定义预检，不替代数据包的引用诊断。
+- 已配置的 ASC `0` 按表创建，未配置的 `0` 才是一级空角色。未知非零 ASC 或缺失引用会拒绝请求。纯数据技能可以没有 `MCConfAbilityLogic`；声明逻辑就必须提供合法实现、构造和参数。JSON `ActivationBlockedTags` 命中任一项即阻止激活。
+- 生产模型复制配置和参数，运行期显式覆盖只影响后续请求；已授予的内建时间轴保留其原效果和任务。提交的激活参数也独立复制。传入的 Unity 资源和 GameObject 仍由项目管理。
 
 ## 文档与链接
+
+[当前源码接入与完整 HP 示例](https://github.com/FengLiuli/NexusFramework/blob/feat/ecs-carrier-foundation/docs/guides/G003-gas-quickstart.md)；下列版本链接供已发布包查阅。
 
 - [CHANGELOG.md](./CHANGELOG.md)
 - [GAS 运行时设计](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D011-gas-runtime.md)
@@ -233,5 +73,6 @@ public sealed class GasQuickStart : MonoBehaviour
 
 | 本包版本 | 依赖 Core（最低） | 已验证 Core 范围 | Unity 最低 | 备注 |
 |---|---|---|---|---|
+| `2.2.0` | `2.2.0` | 配套 ECS `0.2.0-pre.1`；本轮源码变更尚未发布 | 2022.3 | 使用宿主帧与 Carrier 请求 |
 | `2.1.0` | `2.1.0` | 仓库回归通过；Git 宿主待复验 | 2022.3.62f2c1 | 破坏性装配 API 变更 |
 | `2.0.0` | `2.0.0` | 待验证 | 2022.3 | 首个正式版本 |

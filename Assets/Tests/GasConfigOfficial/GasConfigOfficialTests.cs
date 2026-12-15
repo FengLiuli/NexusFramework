@@ -13,6 +13,7 @@ using UnityEngine;
 
 namespace NexusFramework.GasConfigOfficial.Tests
 {
+    /// <summary>通过正式数据包验证 GAS 表格联装、覆盖与生产执行。</summary>
     public sealed class GasConfigOfficialTests
     {
         private const string Scout = "core:gas.asc.scout";
@@ -167,6 +168,47 @@ namespace NexusFramework.GasConfigOfficial.Tests
                 host.EndFrame(0.125f);
                 Assert.That(host.TryBeginFrame(), Is.True);
             }
+        }
+
+        /// <summary>同一表格快照交给两个独立宿主后，移除一个宿主的缓存内容不能破坏另一个宿主的授予。</summary>
+        [TestCase(false, 53f)]
+        [TestCase(true, 48f)]
+        public void SharedTableSnapshotIsIndependentAcrossHosts(bool overlay, float expectedMana)
+        {
+            GasTableConfiguration snapshot;
+            using (var config = new ConfigHost())
+            {
+                config.Initialize();
+                var tables = config.GetModel<TableModel>();
+                RequireTables(ConfigPackRegistration.Register(tables), DataPackTableStatus.Created);
+                if (overlay) RequireTables(tables.RegisterDataPack(Overlay()), DataPackTableStatus.Merged);
+                snapshot = MapCombat(tables);
+            }
+            using var first = new GasHost(snapshot);
+            using var second = new GasHost(snapshot, 1);
+            first.Initialize();
+            second.Initialize();
+            Assert.That(snapshot.TryGetAbilityId("core:gas.ability.focus", out var ability), Is.True);
+            Assert.That(snapshot.TryGetAscId(Scout, out var asc), Is.True);
+            first.GetModel<GAS.Models.ConfigModel>().RegisterAbility(ability, null);
+            first.Dispose();
+            Assert.That(second.GetService<ICarrierService>().RegisterType(ActorType), Is.Positive);
+            Assert.That(second.TryBeginFrame(), Is.True);
+            var request = second.RequestCreateGASCarrier(ActorType, asc);
+            Assert.That(request.State, Is.EqualTo(CarrierBatchState.Queued));
+            second.EndFrame(0f);
+            Assert.That(second.TryBeginFrame(), Is.True);
+            var actor = request.Receipt.Results[0].CarrierId;
+            Assert.That(second.RequestActivateAbility(actor, ability).State, Is.EqualTo(CarrierBatchState.Queued));
+            FocusCue.Activations = 0;
+            for (var i = 0; i < 4; i++)
+            {
+                second.EndFrame(0.125f);
+                Assert.That(second.TryBeginFrame(), Is.True);
+            }
+            Assert.That(second.TryGetAttribute(actor, 21, 32, out var mana), Is.True);
+            Assert.That(mana, Is.EqualTo(expectedMana));
+            Assert.That(FocusCue.Activations, Is.EqualTo(1));
         }
 
         [Test]
@@ -324,11 +366,13 @@ namespace NexusFramework.GasConfigOfficial.Tests
             }
         }
 
+        /// <summary>按给定实例号安装表格快照的生产宿主。</summary>
         private sealed class GasHost : GASArchitecture
         {
             private readonly GasTableConfiguration mSnapshot;
             protected override float BattleFixedStep => 0.125f;
-            internal GasHost(GasTableConfiguration snapshot) => mSnapshot = snapshot;
+            /// <summary>允许在同一测试中启动两份互不依赖的架构。</summary>
+            internal GasHost(GasTableConfiguration snapshot, byte instanceId = 0) : base(instanceId) => mSnapshot = snapshot;
             protected override void OnInit()
             {
                 base.OnInit();

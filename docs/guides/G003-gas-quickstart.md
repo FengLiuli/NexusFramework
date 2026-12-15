@@ -1,6 +1,6 @@
 # G003 GAS：制作角色、技能与战斗效果
 
-本指南适用于发布标签 `gas-v2.2.0`；不要混用旧版示例。
+本指南说明 `gas-v2.2.0` 基线上的**当前仓库源码**。严格引用校验、配置副本和宿主类型目录需要配套工作区的 GAS 与 ECS；已发布标签不包含这些后续修改。
 
 ## 内容清单
 
@@ -22,7 +22,7 @@
 
 使用 [ProjectVersion.txt](../../ProjectSettings/ProjectVersion.txt) 声明的编辑器打开仓库，待包解析完成后，打开 [EmberheartDemo](../../Assets/Demo/Scenes/EmberheartDemo.unity)。这个场景不随 GAS UPM 包分发，也不需要先导表。[场景驱动](../../Assets/Demo/Scripts/DemoSceneManager.cs)分两轮等回执：先创建玩家和敌人，再添加属性集并授予技能；看到 `Demo ready!` 后再用 `Q`、`W`、`E`、`R` 提交火球、治疗、中毒、强化请求，用 `F1` 读 HP/MP/ATK。
 
-当前 [Demo 技能配置](../../Assets/Demo/Architecture/DemoAbilities.cs) 的效果多作用于**施法者自身**，并非所有按键都会命中敌人。Demo 的 `MCConfAbilityLogic` 使用短名，但当前 [Demo 架构](../../Assets/Demo/Architecture/DemoGameArchitecture.cs) 未显式注册这些逻辑；若 Console 报 `AbilityLogic 未注册`，即使授予回执成功也不能据此断定技能执行。下文宿主示例明确注册逻辑和参数；生产行为以 [ProductionGASRegressionTests](../../Assets/Tests/Runtime/ProductionGASRegressionTests.cs) 等实际使用 `Request*` 的测试为核对入口，不把走旧服务的测试当作当前接入契约。[已知问题](../issues/IS002-gas.md)中涉及旧版实现的描述不代替当前源码。
+[Demo 技能配置](../../Assets/Demo/Architecture/DemoAbilities.cs) 与 [Demo 架构](../../Assets/Demo/Architecture/DemoGameArchitecture.cs) 使用运行时类型全名。`Q` 触发的是施法者自身的火球：先扣 30 MP，再对自己施加 50 HP 伤害，触发 30 个逻辑步的冷却并结束。它不是选中敌人的示例。以实际发布的数值、激活事件与冷却标签判断结果，不把技能授予回执当作出招成功。
 
 ## 接入自己的工程
 
@@ -91,7 +91,7 @@ public sealed class ExampleGasArchitecture : GASArchitecture
         });
         // 显式注册内置逻辑，技能配置里的键必须和注册键完全一致。
         var logic = typeof(ALApplyEffect);
-        AbilityLogicFactory.Register(logic.FullName, logic);
+        BattleTypes.Abilities.Register(logic.FullName, logic, typeof(XParamEffectIDs));
         config.RegisterAbility(Hit, new AbilityComponentConfig[]
         {
             new ConfAbilityBaseInfo { Code = Hit, Level = 1 },
@@ -199,7 +199,7 @@ public sealed class GasQuickStart : MonoBehaviour
 
 ASC（Ability System Component）是 **同一 Carrier 根实体上的战斗组件和缓冲**，不是另一个角色 ID，也不是给 GameObject 添加的 MonoBehaviour。
 
-- **新角色**：先注册 `ICarrierService.RegisterType("example:hero")`，再 `RequestCreateGASCarrier(typeKey, ascId, go)`。两项回执依次对应创建与启用。`TryGetGASLevel`、`TryGetAttribute` 等到发布后再读。`ascId` 不存在（含未配置的默认 `0`）会得到等级 `1` 的空骨架，不会报缺少预设；配置里找不到的属性集和技能也会跳过，发布前请自行校验内容引用。
+- **新角色**：先注册 `ICarrierService.RegisterType("example:hero")`，再 `RequestCreateGASCarrier(typeKey, ascId, go)`。两项回执依次对应创建与启用。`TryGetGASLevel`、`TryGetAttribute` 等到发布后再读。显式登记的 `0` 按表中定义创建；只有未登记的默认 `0` 才得到等级 `1` 的空角色。未知非零编号、缺失的属性集、标签、初始技能引用和可预检的非法逻辑都会使创建/启用请求直接 `Rejected`。若项目构造或参数回调在执行时抛错，启用操作为 `ValidationFailed`，不会残留初始技能或半个 ASC，但先前成功的创建操作不会自动回滚。
 - **已有角色**：在**同一架构**内先通过 `ICarrierService.Submit` 创建并发布 Carrier，再 `RequestEnableGASCarrier(id, ascId, go)`，它保留原 Carrier ID、Trait 和根实体；重复启用返回 `Conflict`。不要把另一架构的整数 ID 传过来。[BattleRuntimeTests](../../Assets/Tests/ECSCarrier/BattleRuntimeTests.cs)还覆盖根实体复用、代次冲突和多 World 隔离。
 - **表现绑定**：向创建或首次启用传入可选 `GameObject`，让捕获器按实体解析 Transform/Collider。未绑定也能做数值战斗；同一 World 内按绑定对象解析，不用 GameObject 名称查角色，也不把模型提供的 Carrier ID 当 `Entity.Index`。生产公开读取使用快照；不要在 MonoBehaviour 跨帧缓存 `EntityManager` 访问得到的缓冲或用它绕过请求写入。
 - **下场**：停止提交该角色的新操作，调用 `RequestDestroyGASCarrier(id)` 并检查回执。运行时会解绑表现、回收能力与涉及该角色的已应用/待处理效果，包括以它为来源、仍挂在其他目标身上的效果。已经执行的即时伤害不会回滚。销毁 GameObject、UI 对象及宿主管理的对象池资源是宿主自己的工作。Carrier ID 可以复用，别让旧输入或 UI 持有可误用于新生角色的整数句柄。
@@ -246,7 +246,7 @@ bool hasOwnParentTag = tags.HasExactTag(actor, "state.control");
 
 ## Ability：制作和触发技能
 
-1. 用 `ConfigModel.RegisterAbility(code, AbilityComponentConfig[])` 存入定义。`MCConfAbilityLogic.AbilityLogicType` 必须与 `AbilityLogicFactory.Register` 的键一致；建议编程式配置用 `Type.FullName`，表格要与实际注册名一致。配置 `Param` 用正确的 `XParam` 子类，不需要参数也显式传 `new XParamNone()`。`ConfAbilityBaseInfo` 可设技能等级，运行时的 Owner/Code 由授予请求决定。
+1. 用 `ConfigModel.RegisterAbility(code, AbilityComponentConfig[])` 存入定义。`MCConfAbilityLogic.AbilityLogicType` 必须与 `BattleTypes.Abilities.Register(key, logicType, parameterType)` 的键一致；建议编程式配置用 `Type.FullName`，表格要与实际注册名一致。配置 `Param` 用正确的 `XParam` 子类，不需要参数也显式传 `new XParamNone()`。`ConfAbilityBaseInfo` 可设技能等级，运行时的 Owner/Code 由授予请求决定。
 2. 将 Code 写入 ASC 的 `AbilityIds` 作为初始技能，或用 `RequestGrantAbility(actor, code)` 动态授予。等回执成功后再启用按钮。当前动态授予不替你去重；别重复授予相同 Code，激活/结束/取消只命中首个同 Code 实例，移除会处理所有匹配实例。
 3. `RequestActivateAbility(actor, code, parameter)` 可为非活跃技能覆盖其参数；不传不会自动恢复定义里的默认值。逻辑步先判断是否已激活、标签、消耗和冷却；`GASAbilityActivatedEvent` 只在判定通过时发出，`Success` 为 `true`，没有保证配对的失败事件，也不证明逻辑实际造成伤害。UI 若需要精确失败提示，需另实现业务反馈，不能把回执当失败原因诊断。
 4. 用 `RequestEndAbility` 正常结束、`RequestCancelAbility` 中断、`RequestRemoveAbility` 撤销授予。结束和取消由战斗逻辑步处理，移除在执行操作时回收。自定义逻辑完成时可 `TryEndSelf()`；`ALApplyEffect` 不自动结束，下一次触发前要先结束并推进逻辑步。可用 `ActivateAbilityCommand` 从 Core Controller 转发无返回值的请求；需要回执时直接调用 `RequestActivateAbility`。
@@ -262,23 +262,23 @@ bool hasOwnParentTag = tags.HasExactTag(actor, "state.control");
 
 ### 时间轴：把前摇、作用帧和收尾编排在一起
 
-向 `ConfigModel.RegisterTimelineAbility(id, new XParamTimeline(id, name, lifeTime, manualEndAbility, tracks))` 注册定义，再以 `MCConfAbilityLogic` 绑定 `ALTimeline` 和 `new XParamALTimelineID(id)`。每条 `Track` 下放 `TaskClipData`，`StartTime` 和 `EndTime` 都含在区间内，`StartTime == EndTime` 可做一次性动作；用 `AbilityLogicFactory.RegisterAbilityTask(key, typeof(TaskType))` 绑定 `TaskType` 字符串。参数类型应与任务匹配；同一配置的 Task 可随技能重用。
+向 `ConfigModel.RegisterTimelineAbility(id, new XParamTimeline(id, name, lifeTime, manualEndAbility, tracks))` 注册定义，再以 `MCConfAbilityLogic` 绑定 `ALTimeline` 和 `new XParamALTimelineID(id)`。每条 `Track` 下放 `TaskClipData`，`StartTime` 和 `EndTime` 都含在区间内，`StartTime == EndTime` 可做一次性动作；用 `BattleTypes.Tasks.Register(key, typeof(TaskType), typeof(TaskParam))` 绑定 `TaskType` 字符串及其参数。参数类型应与任务匹配；同一配置的 Task 可随技能重用。
 
 - 内置 Task：`TaskApplyEffects` 捕获目标并施加效果，`TaskDoCost` 扣费，`TaskDoCooldown` 上冷却，`TaskPlayCue` 负责创建/播放和请求清理表现；`TaskDebug`、`TaskDoNothing` 便于调试或占位。
 - 时钟和效果 `TimeUnit.Frame` 一样是 GAS 步数，不是 `Time.frameCount`。从相对帧 `0` 开始，卡顿补步不会跳过已跨过的片段。不要把片段终点放在 `LifeTime` 之后；默认播放到寿命会请求结束，`manualEndAbility: true` 则需要调用方结束。提前停止会走任务 `Dispose()`，应在里面清理自己产生的临时状态，不能只依赖 `OnFinish`。
-- 直接对照 [ProductionGASRegressionTests.RegisterTimeline](../../Assets/Tests/Runtime/ProductionGASRegressionTests.cs) 将扣费、冷却和伤害放在第 `2` 个相对帧；它的测试按战斗步推进。未注册的任务被跳过，缺失的时间轴不会播放；收到激活事件不代表这些配置错误已排除。
+- 直接对照 [ProductionGASRegressionTests.RegisterTimeline](../../Assets/Tests/Runtime/ProductionGASRegressionTests.cs) 将扣费、冷却和伤害放在第 `2` 个相对帧；它的测试按战斗步推进。生产宿主在授予前检查时间轴、任务、嵌套捕获器或 Cue 和引用的效果；缺失引用不会以跳过片段的方式继续授予。
 
 ## Effect：修改数值或维持状态
 
-`ConfigModel.RegisterEffect(effectId, GameplayEffectComponentConfig[])` 定义效果。游戏层用 `RequestApplyEffect(effectId, target, source)`；`source = 0` 表示无来源，不等于自身。如果 MMC 或标签条件要读施法者，请明确传入其 ASC。`ApplyEffectCommand` 同样适合无需返回值的 Core Controller 转发。配置对象及其嵌套数组/参数提交后保持只读；只冻结外层请求和引用，不做深拷贝。
+`ConfigModel.RegisterEffect(effectId, GameplayEffectComponentConfig[])` 定义效果。游戏层用 `RequestApplyEffect(effectId, target, source)`；`source = 0` 表示无来源，不等于自身。如果 MMC 或标签条件要读施法者，请明确传入其 ASC。`ApplyEffectCommand` 同样适合无需返回值的 Core Controller 转发。请求捕获独立效果配方，包括嵌套的修饰器、Cue、MMC 和子效果。修改提交时的原始对象不会改写在途命令。
 
 | 效果规则 | 如何配置 |
 |---|---|
 | 立即伤害、治疗、消耗 | 不加 `ConfDuration`；用 `MCConfModifiers` 的 `ModifierSetting` 指向目标属性。`GEOperation` 有 `Add`、`Minus`、`Multiply`、`Divide`、`Override`；`Minus` 填正的减量。瞬时修改基础值，不会因倒计时撤回。 |
-| 暂时强化、永久被动 | 加 `ConfDuration`；正数为持续步数，非正数不自然到期（建议用 `-1` 表示永久），不等于瞬时。持续活跃时挂上 Modifier，失活或清除时撤掉该来源并重新计算。测定长度用 `TimeUnit.Frame`；虽有 `TimeUnit.Turn`，默认定时系统只推进 `Frame`，不要指望它自动走回合。 |
+| 暂时强化、永久被动 | 加 `ConfDuration`；正数为持续步数，`-1` 表示永久，其他非正数不能通过预检，不等于瞬时。持续活跃时挂上 Modifier，失活或清除时撤掉该来源并重新计算。测定长度用 `TimeUnit.Frame`；虽有 `TimeUnit.Turn`，默认定时系统只推进 `Frame`，不要指望它自动走回合。 |
 | 持续伤害或回蓝 | 持续效果内加 `ConfPeriod { Period = 5, GameplayEffectSettings = new[] { tickEffect } }`，`tickEffect` 是子效果的组件配置数组。按父效果的时间单位触发，只有活跃时触发；建议周期设正数，实际属性结果还需等待子效果执行和发布。 |
 | 多次施加同一 Buff | `ConfStacking` 配置 `StackingCode`、`EffectStackType.AggregateByTarget` 或 `AggregateBySource`、`LimitCount`，并明确持续时间刷新、周期重置、到期全清/减层和溢出策略。不配置溢出效果也要将 `overflowEffects` 设为空数组。跨效果共享 Code 前要确认有意合并，参见 [G007 堆叠与到期](G007-gas-recipes.md#effect-recipes)。 |
-| 效果分类、条件和驱散 | `ConfAssetTags` 用于分类；含 [I006](../implementations/I006-gas-effect-dispel-tags.md) 修复的工作区可用 `ConfRemoveEffectWithTags` 驱散目标已有的持续效果，匹配的是效果的资产和授予 Tag，支持父级匹配和 `all` / `any` / `none`。见 [G007 驱散配方](G007-gas-recipes.md#dispel-recipe)。`ConfApplicationRequiredTags`、`ConfOngoingRequiredTags`、`ConfEffectImmunityTags` 仍有[旧 Tag 查询限制](../issues/IS002-gas.md#snapshot-effect-tag-conditions)；`ConfApplicationCondition` 没有生效的判定系统。 |
+| 效果分类、条件和驱散 | `ConfAssetTags` 用于分类；含 [I006](../implementations/I006-gas-effect-dispel-tags.md) 修复的工作区可用 `ConfRemoveEffectWithTags` 驱散目标已有的持续效果，匹配的是效果的资产和授予 Tag，支持父级匹配和 `all` / `any` / `none`。见 [G007 驱散配方](G007-gas-recipes.md#dispel-recipe)。应用要求、持续要求与免疫使用所属 World 的实时层级标签。`ConfApplicationCondition.tags` 作为额外的全部满足条件；免疫要求命中则拒绝施加。 |
 | 给目标授予标签或临时技能 | `ConfEffectGrantedTags` 给活跃的持续效果挂来源标签。`MCConfGrantedAbility` 挂 `GrantedAbility[]`，每项填 `AbilityConfig`、`Level` 以及激活/失活/移除策略；适用于光环、形态等随效果授予的能力，不用宿主反复发 Grant。 |
 | 播放表现 | 在对应阶段加 `ConfCueOnApply` 等，选择见 [Cue](#cue播放表现)。`ConfEffectBasicInfo` 可提供名称等元数据，不执行数值逻辑。 |
 
@@ -306,15 +306,15 @@ config.RegisterEffect(poisonId, new GameplayEffectComponentConfig[]
 | `MMCScalableFloat` + `MmcParaFloatScale` | 对基础量做线性缩放，例如 `new MmcParaFloatScale(k: 1.5f, b: 0f)`。 |
 | `MMCAttributeBased` + `AttributeBasedMmcParam` | 用 `SetAttrSetCode`、`SetAttrCode`、`SetFromType`、`SetCaptureType`、`SetK`、`SetB` 指定从来源或目标的哪个属性取值，再算 `属性 × K + B`。`SnapShot` 首次计算时捕获；非快照在**计算发生时**重读，不应假设依赖属性变动会自动触发目标刷新。 |
 
-自定义数值算法继承 `ModMagnitudeCalculationBase<T>`，在 `CalculateMagnitude(MmcContext, float)` 读取 Source/Target 等上下文，返回修饰量而不是绕开管线写 UI；需要时覆盖 `OnAdded` / `OnRemoved`。编程式 Modifier 可直接填 `typeof(...)`；按名称或生成器查找则通过 `GasMmcHelper.RegisterMmc(key, logicType, paramType)`，跨程序集不要假设自动扫描。
+自定义数值算法继承 `ModMagnitudeCalculationBase<T>`，在 `CalculateMagnitude(MmcContext, float)` 读取 Source/Target 等上下文，返回修饰量而不是绕开管线写 UI；需要时覆盖 `OnAdded` / `OnRemoved`。编程式 Modifier 可直接填 `typeof(...)`；按名称或生成器查找则通过 `BattleTypes.Mmcs.Register(key, logicType, paramType)`，跨程序集不要假设自动扫描。
 
 ## Cue：播放表现
 
 Cue 只负责声音、特效、动画或调试，不放改变胜负的逻辑。效果的 Cue 配置用 **ECS** 的 `GameplayCueConfig`（`Type`、`XParam`），不是加载器 `Config.GameplayCueConfig`。效果可选 `ConfCueOnApply`、`ConfCueOnAdd`、`ConfCueOnActivate`、`ConfCueOnTick`、`ConfCueOnDeactivate`、`ConfCueOnRemove`；在应用、加入持续列表、有效、持续播放、失活或离场时使用相应配置。时间轴里也可通过 `TaskPlayCue` + `XParamCue` 在片段期间请求播放。
 
 - 内置类型包括 `CueLog`/`CueLogging`（日志）、`CueMountPrefab`（挂载预制体）、`CuePlayAnimator`（Animator）和 `CuePlaySound`（音频）。[Demo Cues](../../Assets/Demo/Architecture/DemoCues.cs)展示日志和颜色表现。自定义 `GameplayCueBase<T>` 要有 public 无参构造：用 `OnAdd`/`OnActivate` 建立或启动表现，`OnTick` 更新，在 `OnDeactivate`、`OnRemove`、`OnDestroy` 做可重复的停止与资源回收。`OnPreview` 是 `UNITY_EDITOR` 专用钩子。
-- `CueService` 启动时扫描 NF.ECS、GAS、具体架构所在程序集的泛型 Cue/MMC。其他程序集用 `CueService.RegisterCueType<T>(key, typeof(TParam))` 或 `CueHelper.RegisterCue`，避免同名类型覆盖。按名称查参数类型可用 `CueHelper.GetCueLogicParamType(string)`；数字 Code 相关查询仍是占位，别用其默认返回值判断表数据存在性。
-- **当前接线限制**：生产 Effect 和 `TaskPlayCue` 的内置创建路径未注入表现 resolver；即使创建角色时传了 GameObject，`GetTargetAscGameObject()` 也可能返回 `null`。`CueHelper.TryPlayCueOnAsc` 的播放标签检查仍读旧 `BFixedTag`，不是生产 ECS Tag 快照；基类 `Play`/`Stop` 依赖有效的 `EntityManager`，不能把配置成功当作已经可播放。需要稳定上线的表现时，先用已经发布的属性/激活事件驱动 Unity 表现；使用这些内置 Cue 路径之前，针对所用播放阶段、绑定和清理做专项验证。不要为表现补写绕过帧模型的外部实体操作。
+- `CueService` 维护本宿主的 `BattleTypes`。自定义 Cue 用 `BattleTypes.Cues.Register(key, typeof(MyCue), typeof(MyParam))` 注册，按精确名称查询 `GetCueType(key)` 与 `GetCueLogicParamType(key)`。数字 Code 查询不是运行时解析入口。
+- 效果和时间轴 Cue 从技能所属 World 获取表现绑定。创建时未传 GameObject 或对象已销毁，解析结果可为空；不要因此重提伤害。单个根销毁时先回收持续表现再解绑，整个 World 退出时待回收结束统一解绑。内建 `CueHelper.TryPlayCueOnAsc` 会依据实时标签检查播放条件，旧 World 才回退固定标签缓冲。
 
 ## Targeting：确定命中谁
 
@@ -324,7 +324,7 @@ Cue 只负责声音、特效、动画或调试，不放改变胜负的逻辑。�
 // 这份捕获器只取施法者，不依赖场景对象，也不会锁定敌人。
 var catcher = typeof(CatchSelf);
 // 同时登记实现类型和参数类型；CatchSelf 无额外参数。
-TargetCatcherHelper.RegisterTargetCatcher(catcher.FullName, catcher, typeof(XParamNone));
+gas.BattleTypes.Catchers.Register(catcher.FullName, catcher, typeof(XParamNone));
 // 任务参数指定要施加的效果，并通过相同注册键定位捕获器。
 var taskParameter = new XParamApplyEffects(new[] { poisonId });
 taskParameter.SetCatcherType(catcher.FullName);
@@ -343,13 +343,35 @@ taskParameter.SetCatcherType(catcher.FullName);
 
 | 扩展点 | 生命周期与用法 |
 |---|---|
-| `AbilityLogicBase<T>` | 提供 public `(Entity ability, IArchitecture architecture)` 构造，手动向 `AbilityLogicFactory.Register` 注册；实现 `ActivateAbility`、`AbilityTick`、`EndAbility`、`CancelAbility`。对象跟技能实例走，结束/取消要重置临时状态。可用 `OwnerEntity`、`TryEndSelf()` 以及受保护的 `ApplyEffectToOwner(configs)`。包外的自定义实现不能调内部 `CreateGameplayEffectEntity` / `ApplyGameplayEffectTo` / `RemoveGameplayEffect`；对其他目标用内置 Task/捕获器或经公开请求排队。 |
-| `AbilityTaskBase<T>` | 提供 public `(AbilityLogicBase logic)` 构造，注册运行时 Task 类型；覆写 `OnBegin`、`OnTick`、`OnFinish` 和需要的 `Dispose()`。若生成器需要参数反查，再调用 `RegisterAbilityLogicParam`、`RegisterAbilityTaskParam`。参数以及计时状态不能假设每次播放都是全新实例。 |
+| `AbilityLogicBase<T>` | 提供 public `(Entity ability, IArchitecture architecture)` 构造，手动向 `BattleTypes.Abilities.Register` 注册实现与参数配对；实现 `ActivateAbility`、`AbilityTick`、`EndAbility`、`CancelAbility`。对象跟技能实例走，结束/取消要重置临时状态。可用 `OwnerEntity`、`TryEndSelf()` 以及受保护的 `ApplyEffectToOwner(configs)`。包外的自定义实现不能调内部 `CreateGameplayEffectEntity` / `ApplyGameplayEffectTo` / `RemoveGameplayEffect`；对其他目标用内置 Task/捕获器或经公开请求排队。 |
+| `AbilityTaskBase<T>` | 提供 public `(AbilityLogicBase logic)` 构造，在 `BattleTypes.Tasks` 注册任务与参数；覆写 `OnBegin`、`OnTick`、`OnFinish` 和需要的 `Dispose()`。生成器也使用这条配对记录。参数以及计时状态不能假设每次播放都是全新实例。 |
 | `AbilityComponentConfig` / `GameplayEffectComponentConfig` | 覆写 `LoadToGameplayAbilityEntity` / `LoadToGameplayEffectEntity` 写入组件。类似 [Demo 的效果配置](../../Assets/Demo/Architecture/DemoGameplayEffects.cs)，优先组合现有组件；仅附一个自定义 ECS 组件不会让调度器自动执行它。避免在配置加载期间访问 UI 或保存属于 World 的临时对象。 |
 | `XParam`、`BeanField` / `BeanPolymorphicField` | 对运行时参数保持稳定类型和 setter；需要表格接入时按生成器约定声明字段和多态关系。Editor 的 `DecodeExcelData` / `EncodeExcelData` 不等于运行时 JSON 自动反序列化。 |
 | `IAbilityWorldService` / `BattleRuntime` | 留给 ECS 内部扩展、诊断或单独装配战斗宿主；`BattleRuntime.Install` 每个运行时只调一次，`GASArchitecture` 已负责安装。不要另建映射服务或自行驱动它的系统组来代替 `EndFrame`。 |
 
-注册表按字符串存类型且是静态字典，同名键可能覆盖；给自己的配置扩展用一致且不冲突的键。配置与 Entity/GameObject 解析则绑定到具体 World，不跨架构共享实体句柄。
+## 宿主类型与配置生命周期
+
+`gas.BattleTypes` 和 `gas.GetService<CueService>().Types` 是同一个目录。启动时从 ECS、GAS 与宿主所在程序集扫描闭合泛型逻辑，全名可用，短名仅在类别内唯一时自动登记。项目也可在 `OnInit` 显式注册名称。不同架构可以给同一个键绑定不同的实现与参数；同一目录同键同值可重复登记，冲突会抛 `InvalidOperationException`。关闭一个宿主不会清空另一个目录。
+
+```csharp
+// 在 GASArchitecture 子类的 OnInit() 里，先调用 base.OnInit()。
+BattleTypes.Abilities.Register("demo.log", typeof(ALDebugLog), typeof(XParamString));
+BattleTypes.Tasks.Register("demo.debug", typeof(TaskDebug), typeof(XParamString));
+BattleTypes.Mmcs.Register("demo.scale", typeof(MMCScalableFloat), typeof(MmcParaFloatScale));
+BattleTypes.Catchers.Register("demo.self", typeof(CatchSelf), typeof(XParamNone));
+var json = new JsonConfigLoader(BattleTypes);
+var definition = json.ParseAbility(@"{""Code"":9,""Type"":""demo.log"",""Value"":""ready""}");
+if (definition == null) throw new System.InvalidOperationException("Invalid log ability.");
+GetModel<ConfigModel>().RegisterAbility(9, definition);
+```
+
+| 数据 | 什么时候生效 |
+|---|---|
+| `RegisterTagHierarchy`、`RegisterAttrSetDef` | 在 `OnInit()` 完成。`base.OnInitialized()` 安装后再写会抛 `InvalidOperationException`，不能通过改模型改变已编译的地址。 |
+| `RegisterAscConfig`、`RegisterAbility`、`RegisterEffect`、`RegisterTimelineAbility` | 生产模型复制输入与读取结果。显式替换只影响之后的请求；已授予的内建时间轴与 `ALApplyEffect` 持有提交时捕获的效果，重新授予才使用新配方。 |
+| 激活输入与组件参数 | 提交时复制。`XParam` 及自定义组件保持纯数据，只用支持的值、数组、`List<T>` 与嵌套参数；不带服务、委托、循环引用或运行中实体。Unity 对象引用没有被克隆，资源仍由项目管理。 |
+
+生产目录缺键不会回退到其他 World。无参 `JsonConfigLoader()`、`LubanConfigLoader()` 和未注入目录的旧 World 仅为显式静态注册保留；旧加载器在转换时捕获静态技能配对。新工程应传本宿主的 `BattleTypes`，不要在多宿主间共享加载器。
 
 ## 存档与读档
 
@@ -360,7 +382,8 @@ taskParameter.SetCatcherType(catcher.FullName);
 ## 配置生成与工具
 
 - **代码配置**：通过 `GetModel<ConfigModel>()` 的 `RegisterAscConfig`、`RegisterAttrSetDef`、`RegisterTagHierarchy`、`RegisterAbility`、`RegisterEffect`、`RegisterTimelineAbility` 等注册。`RegisterCues` / `RegisterMmcs` 将加载器结果存入配置模型，Cue/MMC 的配置数组索引不等同于 Runtime 类型注册。默认 [`JsonConfigLoader`](../../Assets/NexusFramework.GAS/Config/JsonConfigLoader.cs) 支持文件读取、单 `TagNode` 和下列单对象子集，不加载完整 Luban 表。ASC、属性集和时间轴查询仍返回 `null`。
-- **表格与项目加载器**：按 [G004 Luban 工作流](G004-luban-workflow.md)校验并导出表类和数据，随后运行 `NF.GAS > Generate > LubanConfigLoader` 生成桥接，不能只跑 Luban 就停。宿主可覆写 `CreateConfigLoader()`；把表转换并注册到 `ConfigModel` 的步骤放在组件初始化后、`base.OnInitialized()` 安装战斗与 Tag 映射前。先注册好转换依赖的逻辑、Task、Catcher、Cue 和 MMC 类型。仓库生成表中的部分逻辑只存在配置类型，不等于有运行时实现。
+- **表格与项目加载器**：按 [G004 Luban 工作流](G004-luban-workflow.md)校验并导出表类和数据，随后运行 `NF.GAS > Generate > LubanConfigLoader` 生成桥接，不能只跑 Luban 就停。宿主可覆写 `CreateConfigLoader()` 返回 `new LubanConfigLoader(BattleTypes)`；把表转换并注册到 `ConfigModel` 的步骤放在组件初始化后、`base.OnInitialized()` 安装战斗与 Tag 映射前。先注册好转换依赖的逻辑、Task、Catcher、Cue 和 MMC 类型。仓库生成表中的部分逻辑只存在配置类型，不等于有运行时实现。
+- **可选 NF.Config**：合并基础与覆盖包后调用 `GasTableConfiguration.ReadCombat`，投影和项目 Cue 映射见 [官方表格接入](../implementations/gas-config-onboarding-official.md)。在 `OnInit()` 调用 `snapshot.InstallDuringInitialization(this)`，用 `TryGetAscId` / `TryGetAbilityId` 取得当前快照编号；持久化使用来源的命名空间字符串键。无需让 GAS 直接依赖 NF.Config。
 - **编辑器**：`NF.GAS > Settings` 设置表工程和输出位置；`NF.GAS > 导出 Luban JSON 表` 走项目配置的导出流程。不要手改生成文件或把项目外的工具路径当作 UPM 包自带内容。`GeneralGasChoiceHelper.AttrSets` 等仍可能是占位，查配置以 `ConfigModel` 和源表为准。反射创建类型的方案应自行验证目标构建（含 IL2CPP/裁剪），Editor 可见不代表 Player 中保留。
 
 ### 默认 JSON 单条格式
@@ -370,9 +393,9 @@ taskParameter.SetCatcherType(catcher.FullName);
 | 入口 | 单文件示例 | 运行时含义 |
 |---|---|---|
 | `ParseGameplayEffect` | `{"DurationFrames":30,"GrantedTag":200}` | 按帧持续，授予一个已映射的 Tag。两项均为正 Int32。 |
-| `ParseAbility` | `{"Code":9,"Type":"demo.log","Value":"ready"}` | 正 Int32 技能码、等级 0。用 `AbilityLogicFactory.Register` 和 `RegisterAbilityLogicParam` 分别注册 `ALDebugLog` 和 `XParamString`。 |
-| `ParseGameplayCue` | `{"Type":"demo.cue","Value":1.5}` | 用 `CueHelper.RegisterCue` 注册具有公开无参构造器的 Cue 和 `XParamFloat`。无标签限制。 |
-| `ParseMmc` | `{"Type":"demo.scale","K":2,"B":-1}` | 用 `GasMmcHelper.RegisterMmc` 注册 `MMCScalableFloat` 和 `MmcParaFloatScale`，输入 4 得 7。 |
+| `ParseAbility` | `{"Code":9,"Type":"demo.log","Value":"ready"}` | 正 Int32 技能码、等级 0。用 `BattleTypes.Abilities.Register` 成对注册 `ALDebugLog` 和 `XParamString`。 |
+| `ParseGameplayCue` | `{"Type":"demo.cue","Value":1.5}` | 用 `BattleTypes.Cues.Register` 注册具有公开无参构造器的 Cue 和 `XParamFloat`。无标签限制。 |
+| `ParseMmc` | `{"Type":"demo.scale","K":2,"B":-1}` | 用 `BattleTypes.Mmcs.Register` 注册 `MMCScalableFloat` 和 `MmcParaFloatScale`，输入 4 得 7。 |
 
 技能和 Cue 的 `Value` 依参数注册而定：`XParamNone` 必须省略，`XParamString` 用非空白字符串，`XParamFloat` 用有限数值。`K/B` 也必须是有限单精度数值。整条输入最长 4096 个 UTF-16 代码单元，容器最多六层，不接受字符串转义、空数组、重复或额外字段。未注册、不支持或非法的输入，技能和效果返回 `null`，Cue 和 MMC 返回默认结构体（类型名为空）。解析器通过工厂查询注册，不按字符串动态加载类型。有效 Cue 和 MMC 返回注册名与 `Param`，不是 ECS 运行时实例。
 
@@ -388,7 +411,7 @@ taskParameter.SetCatcherType(catcher.FullName);
 }
 ```
 
-`demo.cast` 须注册为使用 `XParamNone` 的技能逻辑，且激活时主动执行 `TaskDoCost`、`TaskDoCooldown`。`Level` 可省略，默认 0。`Cost` 仅接受瞬时、正数、不同属性的 `Minus` 修改器，不带 MMC。`Cooldown` 只接受正帧数与授予标签。任一子项非法会拒绝整条技能。技能还可组合 `AssetTags`、`ActivationOwnedTags`、`ActivationRequiredTags`、`ActivationBlockedTags`、`CancelAbilityWithTags`、`BlockAbilityWithTags`。
+`demo.cast` 须注册为使用 `XParamNone` 的技能逻辑，且激活时主动执行 `TaskDoCost`、`TaskDoCooldown`。`Level` 可省略，默认 0。`Cost` 仅接受瞬时、正数、不同属性的 `Minus` 修改器，不带 MMC。`Cooldown` 只接受正帧数与授予标签。任一子项非法会拒绝整条技能。技能还可组合 `AssetTags`、`ActivationOwnedTags`、`ActivationRequiredTags`、`ActivationBlockedTags`、`CancelAbilityWithTags`、`BlockAbilityWithTags`。`ActivationBlockedTags` 映射到 `none`，任一匹配即阻挡；不限制时省略。技能间阻挡和取消用对方资产标签作为实际值，父级查询可匹配子标签，反向不成立。
 
 ```json
 {
@@ -407,4 +430,4 @@ taskParameter.SetCatcherType(catcher.FullName);
 1. **创建没返回角色**：先确认三包组合、类型注册和 `TryBeginFrame`/`EndFrame` 是否配对，再看创建和启用两项回执。等级 `1` 但没属性和技能时检查预设、属性集与技能的引用编号。
 2. **能提交但不出招**：先查回执、下一次开帧和战斗步；再核对逻辑注册键、参数、是否仍活跃、消耗、冷却 Tag 和激活规则。
 3. **出招但数值不动**：确认目标 ASC 与属性存在、效果没被免疫，区分即时基础值与持续当前值，再等下一次发布；时间轴片段和周期效果可能还没执行。
-4. **数值变了但表现没播**：查捕获器与 Collider 绑定、Cue 的类型/参数及已知接线限制；不要为了让表现播放而重复提交伤害效果。
+4. **数值变了但表现没播**：查捕获器与 Collider 绑定、Cue 的类型/参数和当前 World 的绑定；不要为了让表现播放而重复提交伤害效果。

@@ -15,6 +15,7 @@ namespace NexusFramework.GAS.ECS
         {
         }
 
+        /// <summary>在片段起点按技能所属宿主的 Cue 配对创建表现实体。</summary>
         protected override void OnBegin(int startFrame)
         {
             if (Parameter == null)
@@ -31,7 +32,7 @@ namespace NexusFramework.GAS.ECS
             }
 
             var em = EntityManager;
-            var config = Parameter.GetCueConfig();
+            var config = Parameter.GetCueConfig(Logic.Types);
             if (config?.CueType == null)
             {
                 Debug.LogError("[NF.GAS] TaskPlayCue 未能解析 Cue 配置");

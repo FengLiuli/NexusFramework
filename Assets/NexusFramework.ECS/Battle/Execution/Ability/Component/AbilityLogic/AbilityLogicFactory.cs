@@ -16,6 +16,7 @@ namespace NexusFramework.GAS.ECS
         XParamTimeline GetTimelineAbilityParam(int id);
     }
 
+    /// <summary>按技能所属 World 构造逻辑和任务，静态注册仅供无宿主兼容路径使用。</summary>
     public static class AbilityLogicFactory
     {
         private static readonly Dictionary<string, Type> _logicTypes = new();
@@ -23,12 +24,17 @@ namespace NexusFramework.GAS.ECS
         private static readonly Dictionary<string, Type> _taskParamTypes = new();
         private static readonly Dictionary<string, Type> _taskTypes = new();
 
-        // 宿主每个 World 绑定一次；配置与目标解析随 World 生命周期释放。
+        /// <summary>兼容未提供类型目录的旧 World，保留静态解析。</summary>
         public static void BindWorld(EntityManager manager, IArchitecture architecture,
-            IAbilityConfigProvider configProvider, IGASEntityResolver targetResolver)
+            IAbilityConfigProvider configProvider, IGASEntityResolver targetResolver) =>
+            BindWorld(manager, architecture, configProvider, targetResolver, null);
+
+        /// <summary>将配置、表现对象与类型解析绑定到同一 World。</summary>
+        internal static void BindWorld(EntityManager manager, IArchitecture architecture,
+            IAbilityConfigProvider configProvider, IGASEntityResolver targetResolver, BattleTypeRegistry types)
         {
             var context = manager.CreateEntity();
-            manager.AddComponentObject(context, new WorldContext(architecture, configProvider, targetResolver));
+            manager.AddComponentObject(context, new WorldContext(architecture, configProvider, targetResolver, types));
         }
 
         internal static WorldContext GetWorldContext(EntityManager manager)
@@ -38,20 +44,24 @@ namespace NexusFramework.GAS.ECS
             return query.IsEmptyIgnoreFilter ? null : manager.GetComponentObject<WorldContext>(query.GetSingletonEntity());
         }
 
+        /// <summary>引用宿主拥有的服务，实体销毁不替其他 World 释放目录。</summary>
         internal sealed class WorldContext : IComponentData
         {
             public readonly IArchitecture Architecture;
             public readonly IAbilityConfigProvider ConfigProvider;
             public readonly IGASEntityResolver TargetResolver;
+            public readonly BattleTypeRegistry Types;
 
             public WorldContext() { }
 
+            /// <summary>捕获本宿主唯一的配置、绑定与逻辑目录。</summary>
             public WorldContext(IArchitecture architecture, IAbilityConfigProvider configProvider,
-                IGASEntityResolver targetResolver)
+                IGASEntityResolver targetResolver, BattleTypeRegistry types)
             {
                 Architecture = architecture;
                 ConfigProvider = configProvider;
                 TargetResolver = targetResolver;
+                Types = types;
             }
         }
 
@@ -95,8 +105,14 @@ namespace NexusFramework.GAS.ECS
         /// </summary>
         public static AbilityTaskBase TryCreateAbilityTask(string typeName, AbilityLogicBase logic)
         {
-            if (!_taskTypes.TryGetValue(typeName, out var type))
-                return null;
+            if (logic?.Types is { } types)
+            {
+                // 生产任务不能跳过失效片段后仍报告授予成功，由装配入口处理失败。
+                var implementation = types.Tasks.GetLogicType(typeName);
+                if (implementation == null) throw new InvalidOperationException($"Unknown ability task '{typeName}'.");
+                return (AbilityTaskBase)Activator.CreateInstance(implementation, logic);
+            }
+            if (!_taskTypes.TryGetValue(typeName, out var type)) return null;
 
             try
             {
@@ -110,10 +126,18 @@ namespace NexusFramework.GAS.ECS
             }
         }
 
+        /// <summary>按所属 World 查询技能实现，仅没有宿主目录的旧调用才使用静态表。</summary>
         public static AbilityLogicBase TryCreateAbilityLogic(string typeName, Entity ability, EntityManager manager)
         {
-            if (!_logicTypes.TryGetValue(typeName, out var type)) return null;
-            var architecture = GetWorldContext(manager)?.Architecture;
+            var context = GetWorldContext(manager);
+            var type = context?.Types == null ? GetAbilityLogicType(typeName) : context.Types.Abilities.GetLogicType(typeName);
+            return CreateAbilityLogic(type, ability, manager, context?.Architecture);
+        }
+
+        /// <summary>按解析后的具体类型构造技能，优先注入宿主，兼容旧的实体管理器构造函数。</summary>
+        internal static AbilityLogicBase CreateAbilityLogic(Type type, Entity ability, EntityManager manager, IArchitecture architecture)
+        {
+            if (type == null) return null;
             if (architecture != null)
             {
                 var constructor = type.GetConstructor(new[] { typeof(Entity), typeof(IArchitecture) });

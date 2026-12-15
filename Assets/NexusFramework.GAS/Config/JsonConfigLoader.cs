@@ -9,8 +9,17 @@ using UnityEngine;
 
 namespace NexusFramework.GAS.Config
 {
+    /// <summary>解析 JSON 行并转换为 GAS 配置，不直接修改 World。</summary>
     public class JsonConfigLoader : IConfigLoader
     {
+        private readonly BattleTypeRegistry _types;
+
+        /// <summary>旧工具兼容入口，显式使用静态注册。</summary>
+        public JsonConfigLoader() { }
+
+        /// <summary>生产加载器始终从同一宿主取得配对；缺键不尝试其他宿主。</summary>
+        public JsonConfigLoader(BattleTypeRegistry types) => _types = types ?? throw new ArgumentNullException(nameof(types));
+
         public bool Initialized { get; set; }
 
         void ICanInit.Init() => Initialized = true;
@@ -22,6 +31,7 @@ namespace NexusFramework.GAS.Config
             return File.ReadAllText(fullPath);
         }
 
+        /// <summary>解析效果与嵌套表现，运行时类型和参数统一来自本加载器的目录。</summary>
         public GameplayEffectComponentConfig[] ParseGameplayEffect(string json)
         {
             var row = ReadRow(json);
@@ -61,7 +71,7 @@ namespace NexusFramework.GAS.Config
                 {
                     var cue = ParseGameplayCue(items[i]);
                     if (cue.CueType == null) return null;
-                    runtime[i] = new ECS.GameplayCueConfig(CueHelper.GetCueType(cue.CueType), cue.Param);
+                    runtime[i] = new ECS.GameplayCueConfig((_types == null ? CueHelper.GetCueType(cue.CueType) : _types.Cues.GetCueType(cue.CueType)), cue.Param);
                 }
                 components.Add(new ConfCueOnApply { cues = runtime });
             }
@@ -81,6 +91,7 @@ namespace NexusFramework.GAS.Config
             return components.ToArray();
         }
 
+        /// <summary>解析运算和可选计算器，类型无法配对时拒绝整项。</summary>
         private bool Modifier(string json, out ModifierSetting setting)
         {
             setting = default;
@@ -95,18 +106,19 @@ namespace NexusFramework.GAS.Config
             {
                 var mmc = ParseMmc(nested);
                 if (mmc.MmcType == null) return false;
-                setting.MMC.MmcType = GasMmcHelper.GetMmcType(mmc.MmcType);
+                setting.MMC.MmcType = (_types == null ? GasMmcHelper.GetMmcType(mmc.MmcType) : _types.Mmcs.GetLogicType(mmc.MmcType));
                 setting.MMC.MmcParameter = mmc.Param;
             }
             return row.Count == 4 && (setting.Operation != GEOperation.Divide ||
                 setting.Magnitude != 0 && setting.MMC.MmcType == null);
         }
 
+        /// <summary>将一条 JSON 技能定义转换为运行时配置；不支持或无效的定义返回空引用。</summary>
         public AbilityComponentConfig[] ParseAbility(string json)
         {
             var row = ReadRow(json);
             if (row == null || !Positive(row, "Code", out var code) || !Text(row, "Type", out var key)) return null;
-            var logic = AbilityLogicFactory.GetAbilityLogicType(key);
+            var logic = _types == null ? AbilityLogicFactory.GetAbilityLogicType(key) : _types.Abilities.GetLogicType(key);
             if (logic == null || logic.IsAbstract || logic.ContainsGenericParameters ||
                 !typeof(AbilityLogicBase).IsAssignableFrom(logic)) return null;
             var level = 0;
@@ -139,14 +151,16 @@ namespace NexusFramework.GAS.Config
                     "AssetTags" => new ConfAbilityAssetTags { tags = tags },
                     "ActivationOwnedTags" => new ConfAbilityActivationOwnedTags { tags = tags },
                     "ActivationRequiredTags" => new ConfAbilityActivationRequiredTags { all = tags },
-                    "ActivationBlockedTags" => new ConfAbilityActivationBlockedTags { all = tags },
+                    // 任一阻挡标签命中即拒绝激活，空列表则不限制。
+                    "ActivationBlockedTags" => new ConfAbilityActivationBlockedTags { none = tags },
                     "CancelAbilityWithTags" => new ConfCancelAbilityWithTags { tags = tags },
                     _ => new ConfBlockAbilityWithTags { tags = tags }
                 });
             }
-            var param = Parameter(row, AbilityLogicFactory.GetAbilityLogicParamType(key), 2);
+            var param = Parameter(row, (_types == null ? AbilityLogicFactory.GetAbilityLogicParamType(key) : _types.Abilities.GetParamType(key)), 2);
             if (param == null || !MatchesParameter(logic, typeof(AbilityLogicBase<>), param)) return null;
-            components.Add(new MCConfAbilityLogic { AbilityLogicType = key, Param = param });
+            components.Add(_types == null ? MCConfAbilityLogic.FromLegacy(key, param) :
+                new MCConfAbilityLogic { AbilityLogicType = key, Param = param });
             return components.ToArray();
         }
 
@@ -161,24 +175,26 @@ namespace NexusFramework.GAS.Config
             return true;
         }
 
+        /// <summary>查找同一宿主的表现类型与参数，缺失返回默认值。</summary>
         public GameplayCueConfig ParseGameplayCue(string json)
         {
             var row = ReadRow(json);
             if (row == null || !Text(row, "Type", out var key)) return default;
-            var param = Parameter(row, CueHelper.GetCueLogicParamType(key), 1);
+            var param = Parameter(row, (_types == null ? CueHelper.GetCueLogicParamType(key) : _types.Cues.GetCueLogicParamType(key)), 1);
             if (param == null) return default;
-            var type = CueHelper.GetCueType(key);
+            var type = (_types == null ? CueHelper.GetCueType(key) : _types.Cues.GetCueType(key));
             if (!CanCreate<GameplayCueBase>(type) || !MatchesParameter(type, typeof(GameplayCueBase<>), param)) return default;
             return new GameplayCueConfig { CueType = key, Param = param };
         }
 
+        /// <summary>按当前目录解析支持的线性计算器，缺失或无效返回默认值。</summary>
         public MMCConfig ParseMmc(string json)
         {
             var row = ReadRow(json);
             if (row == null || row.Count != 3 || !Text(row, "Type", out var key) ||
-                GasMmcHelper.GetMmcParamType(key) != typeof(MmcParaFloatScale) ||
+                (_types == null ? GasMmcHelper.GetMmcParamType(key) : _types.Mmcs.GetParamType(key)) != typeof(MmcParaFloatScale) ||
                 !Number(row, "K", out var k) || !Number(row, "B", out var b)) return default;
-            if (!CanCreate<ModMagnitudeCalculationBase<MmcParaFloatScale>>(GasMmcHelper.GetMmcType(key))) return default;
+            if (!CanCreate<ModMagnitudeCalculationBase<MmcParaFloatScale>>((_types == null ? GasMmcHelper.GetMmcType(key) : _types.Mmcs.GetLogicType(key)))) return default;
             return new MMCConfig { MmcType = key, Param = new MmcParaFloatScale(k, b) };
         }
 

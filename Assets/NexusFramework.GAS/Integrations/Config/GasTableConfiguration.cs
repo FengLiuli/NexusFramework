@@ -292,6 +292,7 @@ namespace NexusFramework.GAS.ConfigOnboarding
             }
         }
 
+        /// <summary>安装最终战斗行，不改变其他宿主的逻辑、任务和目标捕获器配对。</summary>
         private void InstallCombat(ConfigModel config)
         {
             if (mTags.Count > 0 && config.GetTagHierarchy().Tags?.Length > 0)
@@ -304,12 +305,7 @@ namespace NexusFramework.GAS.ConfigOnboarding
                 if (config.GetGameplayEffectConfig(id) != null) throw new InvalidOperationException($"Duplicate GAS effect ID {id}.");
 
             if (mTags.Count > 0) config.RegisterTagHierarchy(new TagHierarchyData { Tags = mTags.ToArray() });
-            if (mTimelines.Count > 0)
-            {
-                AbilityLogicFactory.Register(typeof(ALTimeline).FullName, typeof(ALTimeline));
-                AbilityLogicFactory.RegisterAbilityTask(typeof(TaskApplyEffects).FullName, typeof(TaskApplyEffects));
-                TargetCatcherHelper.RegisterTargetCatcher(typeof(CatchSelf).FullName, typeof(CatchSelf), typeof(XParamNone));
-            }
+            // 内建时间轴、任务和捕获器由宿主扫描并按全名解析，不在安装表格时改写静态目录。
             // 每次安装重新构造可变组件和参数，不替换宿主全局 Cue/MMC 数组。
             for (var i = 0; i < mEffects.Count; i++)
             {

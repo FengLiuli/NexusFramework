@@ -53,6 +53,8 @@ python -I Tools/generate-upm-manifest.py all --inventory "D:/Deps/NexusFramework
 
 ## NF.GAS
 
+GAS 2.2.0 运行时加固 P0–P3（未发布）：[类与方法级实现记录](implementations/gas-runtime-hardening.md) · [独立验证与包安装记录](tests/gas-runtime-hardening.md)。Unity EditMode 最终筛选 361/361 通过；测试已完成，Editor 退出阶段滞留，外层运行器返回 124。此结果不代表全仓测试。
+
 | 功能模块 | 组件 | 现行文档 |
 |---|---|---|
 | 架构与 ECS 调度 | `GASArchitecture`、`BattleRuntime` | [G003 接入](guides/G003-gas-quickstart.md) · [R013 战斗归属](requirements/R013-ecs-carrier-extension.md) · [旧版装配](implementations/I003-core-service-composition-fix.md#gas-装配与-tag) |

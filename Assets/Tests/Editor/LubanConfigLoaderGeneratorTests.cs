@@ -10,6 +10,7 @@ namespace NexusFramework.GAS.Tests.Editor
 {
     using ECS = global::NexusFramework.GAS.ECS;
 
+    /// <summary>通过真实生成类验证表格参数、宿主目录和生成器产物。</summary>
     [TestFixture]
     public class LubanConfigLoaderGeneratorTests
     {
@@ -20,6 +21,29 @@ namespace NexusFramework.GAS.Tests.Editor
             var method = typeof(LubanConfigLoader).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(method, Is.Not.Null);
             return (ECS.XParam)method.Invoke(new LubanConfigLoader(), new[] { row });
+        }
+
+        /// <summary>验证真实生成器通过所属目录而非全局注册解析任务、Cue 与嵌套参数。</summary>
+        [Test]
+        public void GeneratedLoaderResolvesOnlyItsOwnRegistry()
+        {
+            using var local = new ECS.BattleTypeRegistry();
+            using var empty = new ECS.BattleTypeRegistry();
+            local.Tasks.Register(nameof(ECS.TaskDebug), typeof(ECS.TaskDebug), typeof(ECS.XParamString));
+            local.Cues.Register(nameof(ECS.CueLog), typeof(ECS.CueLog), typeof(ECS.XParamString));
+            var task = new cfg.TaskDebug(Luban.SimpleJSON.JSON.Parse("{\"Param\":{\"Value\":\"local-task\"}}"));
+            var cue = new cfg.CueLog(Luban.SimpleJSON.JSON.Parse("{\"Param\":{\"Value\":\"local-cue\"}}"));
+            var loader = new LubanConfigLoader(local);
+            var missing = new LubanConfigLoader(empty);
+            var taskMethod = typeof(LubanConfigLoader).GetMethod("CreateAbilityTaskParam", BindingFlags.NonPublic | BindingFlags.Instance);
+            var cueMethod = typeof(LubanConfigLoader).GetMethod("CreateCueParam", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.That(((ECS.XParamString)taskMethod.Invoke(loader, new object[] { task })).Value, Is.EqualTo("local-task"));
+            Assert.That(((ECS.XParamString)cueMethod.Invoke(loader, new object[] { cue })).Value, Is.EqualTo("local-cue"));
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("LubanConfigLoader.*AbilityTask 'TaskDebug'"));
+            Assert.That(taskMethod.Invoke(missing, new object[] { task }), Is.Null);
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("LubanConfigLoader.*Cue 'CueLog'"));
+            Assert.That(cueMethod.Invoke(missing, new object[] { cue }), Is.Null);
+            Assert.That(((ECS.XParamString)taskMethod.Invoke(loader, new object[] { task })).Value, Is.EqualTo("local-task"));
         }
 
         [Test]

@@ -26,7 +26,10 @@ namespace NexusFramework.GAS.ECS
         ///     将 <paramref name="cfgSource"/> 的字段值按特性声明填入 <paramref name="target"/>。
         /// </summary>
         /// <returns>全部字段均填充成功时返回 true。</returns>
-        public static bool Fill(XParam target, object cfgSource)
+        public static bool Fill(XParam target, object cfgSource) => Fill(target, cfgSource, null);
+
+        /// <summary>使用调用者指定的宿主类型目录填充参数和内嵌多态字段。</summary>
+        public static bool Fill(XParam target, object cfgSource, BattleTypeRegistry types)
         {
             if (target == null)
             {
@@ -40,25 +43,29 @@ namespace NexusFramework.GAS.ECS
                 return false;
             }
 
-            return FillMembers(target, cfgSource, $"{target.GetType().Name} ← {cfgSource.GetType().Name}");
+            return FillMembers(target, cfgSource, $"{target.GetType().Name} ← {cfgSource.GetType().Name}", types);
         }
 
-        // 逻辑包装层与参数对象分开处理，避免误拆参数对象本身的业务字段。
-        public static XParam FillLogicParam(XParam target, object logic)
+        /// <summary>旧工具无宿主入口，保留已有静态多态参数解析行为。</summary>
+        public static XParam FillLogicParam(XParam target, object logic) => FillLogicParam(target, logic, null);
+
+        /// <summary>解包逻辑行的 Param，并按传入目录递归解析多态参数。</summary>
+        public static XParam FillLogicParam(XParam target, object logic, BattleTypeRegistry types)
         {
             var field = logic?.GetType().GetField("Param", CfgFlags);
             var source = field == null ? logic : field.GetValue(logic);
-            return Fill(target, source) ? target : null;
+            return Fill(target, source, types) ? target : null;
         }
 
-        private static bool FillMembers(object target, object source, string path)
+        /// <summary>按成员顺序填充，嵌套对象继承同一目录。</summary>
+        private static bool FillMembers(object target, object source, string path, BattleTypeRegistry types)
         {
             var ok = true;
 
             foreach (var member in EnumerateConfiguredMembers(target.GetType()))
             {
                 if (member.Polymorphic != null)
-                    ok &= FillPolymorphic(target, member, source, path);
+                    ok &= FillPolymorphic(target, member, source, path, types);
                 else
                     ok &= FillScalar(target, member, source, path);
             }
@@ -133,7 +140,8 @@ namespace NexusFramework.GAS.ECS
             return InvokeSetter(target, member, converted, path);
         }
 
-        private static bool FillPolymorphic(object target, ConfiguredMember member, object source, string path)
+        /// <summary>从调用者的目录取得多态子参数，整条递归路径都不切换宿主。</summary>
+        private static bool FillPolymorphic(object target, ConfiguredMember member, object source, string path, BattleTypeRegistry types)
         {
             var poly = member.Polymorphic;
             var cfgField = FindField(source.GetType(), poly.BeanFieldName);
@@ -161,7 +169,16 @@ namespace NexusFramework.GAS.ECS
             }
 
             // 2) 解析出参数类型
-            var paramType = ResolveParamType(poly.ParamTypeResolver, subTypeName, target, out var resolveReason);
+            // 旧工具才按属性记录的静态方法反查；生产只接受目录中明确登记的类别。
+            var resolveReason = "Unknown local battle type or category.";
+            var paramType = types == null
+                ? ResolveParamType(poly.ParamTypeResolver, subTypeName, target, out resolveReason)
+                : poly.HelperCategory switch
+                {
+                    "TargetCatcher" => types.Catchers.GetParamType(subTypeName),
+                    "Cue" => types.Cues.GetCueLogicParamType(subTypeName),
+                    _ => null
+                };
             if (paramType == null)
             {
                 Debug.LogError($"[XParamFiller] {path}.{member.Name}: 解析 '{subTypeName}' 的参数类型失败（{resolveReason}）");
@@ -180,7 +197,7 @@ namespace NexusFramework.GAS.ECS
             //    而不是 catcher 自身。把 catcher 直接当填充源会去找不存在的字段。
             var paramSource = FindField(subCfg.GetType(), "Param")?.GetValue(subCfg) ?? subCfg;
 
-            if (!FillMembers(subParam, paramSource, $"{path}.{member.Name}"))
+            if (!FillMembers(subParam, paramSource, $"{path}.{member.Name}", types))
                 return false;
 
             // 5) 挂上参数
@@ -221,7 +238,7 @@ namespace NexusFramework.GAS.ECS
             }
 
             var method = helperType.GetMethod(methodName,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, null, new[] { typeof(string) }, null);
             if (method == null)
             {
                 reason = $"{helperName} 中找不到静态方法 '{methodName}'";

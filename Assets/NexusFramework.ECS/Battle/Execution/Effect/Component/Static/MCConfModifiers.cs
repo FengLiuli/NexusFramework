@@ -3,10 +3,12 @@ using Unity.Entities;
 
 namespace NexusFramework.GAS.ECS
 {
+    /// <summary>把效果修饰器配置装配为当前实体独占的运行时实例。</summary>
     public sealed class MCConfModifiers : GameplayEffectComponentConfig
     {
         public ModifierSetting[] modifierSettings;
 
+        /// <summary>逐项创建修饰器；未指定 MMC 时直接使用基础幅值。</summary>
         public override void LoadToGameplayEffectEntity(EntityManager entityManager, Entity effect)
         {
             var modifiers = new EffectModifier[modifierSettings.Length];
@@ -19,7 +21,8 @@ namespace NexusFramework.GAS.ECS
                     AttrCode = setting.AttrCode,
                     Operation = setting.Operation,
                     Magnitude = setting.Magnitude,
-                    MMC = setting.MMC.CreateMmc()
+                    // C# 直接配置可省略可选计算器，语义与空 MMCConfig 一致。
+                    MMC = setting.MMC?.CreateMmc()
                 };
             }
             entityManager.AddComponentObject(effect, new MCModifiers(modifiers));

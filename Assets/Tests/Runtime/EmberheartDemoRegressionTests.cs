@@ -13,6 +13,7 @@ using UnityEngine.TestTools;
 
 namespace NexusFramework.GAS.Tests.Runtime
 {
+    /// <summary>通过 Emberheart 场景与真实表格验证技能、控制和角色初始化。</summary>
     public sealed class EmberheartDemoRegressionTests
     {
         [UnityTest]
@@ -87,6 +88,7 @@ namespace NexusFramework.GAS.Tests.Runtime
             }
         }
 
+        /// <summary>验证真实表格定义的零号角色、位置和朝向技能，并拒绝未知非零角色。</summary>
         [Test]
         public void TableAscGrantsMovementAndPublishesConfiguredState()
         {
@@ -116,9 +118,13 @@ namespace NexusFramework.GAS.Tests.Runtime
                 Assert.That(view.transform.position, Is.EqualTo(Vector3.right));
                 Publish(host.RequestActivateAbility(actor, 1003, new XParamFloat(90f)));
                 Assert.That(Vector3.Distance(view.transform.forward, Vector3.right), Is.LessThan(0.001f));
-                var unknown = Publish(host.RequestCreateGASCarrier(type, 999999));
-                Assert.That(host.TryGetGASLevel(unknown, out var fallback) && fallback == 1, Is.True);
-                Assert.That(host.TryGetAttribute(unknown, 2, 1, out _), Is.False);
+                var carriers = host.GetService<ICarrierService>();
+                var before = carriers.TotalCarrierCount;
+                Assert.That(host.RequestCreateGASCarrier(type, 999999).State, Is.EqualTo(CarrierBatchState.Rejected));
+                host.EndFrame(Time.fixedDeltaTime);
+                Assert.That(host.TryBeginFrame(), Is.True);
+                Assert.That(carriers.TotalCarrierCount, Is.EqualTo(before));
+                Assert.That(host.TryGetGASLevel(actor, out level) && level == 3, Is.True);
 
                 int Publish(CarrierBatchResult request)
                 {

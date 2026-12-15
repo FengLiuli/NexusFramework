@@ -4,6 +4,7 @@ using UnityEngine;
 
 namespace NexusFramework.GAS.ECS
 {
+    /// <summary>根据宿主配对创建目标捕获器，旧工具可显式使用静态注册。</summary>
     public static class TargetCatcherHelper
     {
         private static readonly Dictionary<string, Type> CatcherTypeMap = new();
@@ -17,8 +18,21 @@ namespace NexusFramework.GAS.ECS
             CatcherType2ParamTypeMap[sType] = catcherParamType.Name;
         }
 
-        public static TargetCatcherBase TryCreateTargetCatcher(string catcherType, IGASEntityResolver resolver = null)
+        /// <summary>无宿主兼容入口，沿用显式静态注册表。</summary>
+        public static TargetCatcherBase TryCreateTargetCatcher(string catcherType, IGASEntityResolver resolver = null) =>
+            TryCreateTargetCatcher(catcherType, resolver, null);
+
+        /// <summary>使用本 World 捕获器类型和表现解析器；生产路径缺键不回退旧表。</summary>
+        internal static TargetCatcherBase TryCreateTargetCatcher(string catcherType, IGASEntityResolver resolver, BattleTypeRegistry types)
         {
+            if (types != null)
+            {
+                var implementation = types.Catchers.GetLogicType(catcherType);
+                if (implementation == null) throw new InvalidOperationException($"Unknown target catcher '{catcherType}'.");
+                var instance = (TargetCatcherBase)Activator.CreateInstance(implementation);
+                if (resolver != null) instance.SetEntityResolver(resolver);
+                return instance;
+            }
             if (CatcherTypeMap.TryGetValue(catcherType, out var type))
                 try
                 {

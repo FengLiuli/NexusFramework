@@ -4,6 +4,7 @@ using NexusFramework;
 
 namespace NexusFramework.GAS.ECS
 {
+    /// <summary>技能实例绑定所属 World、拥有者、输入参数及声明引用快照。</summary>
     public abstract class AbilityLogicBase : IBelongToArchitecture
     {
         public EntityManager _entityManager;
@@ -14,7 +15,10 @@ namespace NexusFramework.GAS.ECS
         private readonly AbilityLogicFactory.WorldContext _worldContext;
 
         public IArchitecture Architecture { get; set; }
-        internal IAbilityConfigProvider ConfigProvider => _worldContext?.ConfigProvider;
+        /// <summary>已授予的内建逻辑使用提交时的引用快照；旧入口仍使用所属 World 的配置。</summary>
+        internal IAbilityConfigProvider ConfigProvider => BoundDefinitions ?? _worldContext?.ConfigProvider;
+        internal IAbilityConfigProvider BoundDefinitions { get; set; }
+        internal BattleTypeRegistry Types => _worldContext?.Types;
         protected internal IGASEntityResolver TargetResolver => _worldContext?.TargetResolver;
 
         protected AbilityLogicBase(Entity ability, IArchitecture architecture)

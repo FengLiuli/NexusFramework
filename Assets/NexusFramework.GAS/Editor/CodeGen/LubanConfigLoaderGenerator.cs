@@ -69,6 +69,7 @@ namespace NexusFramework.GAS.Editor
             writer.WriteLine("}");
         }
 
+        /// <summary>生成携带可选宿主类型目录的加载器外壳。</summary>
         private static void WriteClass(IndentedWriter writer)
         {
             writer.WriteLine("/// <summary>");
@@ -79,6 +80,12 @@ namespace NexusFramework.GAS.Editor
             writer.WriteLine("{");
             writer.Indent++;
             {
+                writer.WriteLine("private readonly BattleTypeRegistry _types;");
+                writer.WriteLine("/// <summary>无宿主兼容入口，使用显式静态注册。</summary>");
+                writer.WriteLine("public LubanConfigLoader() { }");
+                writer.WriteLine("/// <summary>只从指定宿主的配对目录转换表格和多态参数。</summary>");
+                writer.WriteLine("public LubanConfigLoader(BattleTypeRegistry types) => _types = types ?? throw new ArgumentNullException(nameof(types));");
+                writer.WriteLine("");
                 writer.WriteLine("public bool Initialized { get; set; }");
                 writer.WriteLine("void ICanInit.Init() => Initialized = true;");
                 writer.WriteLine("void ICanInit.Deinit() => Initialized = false;");
@@ -421,6 +428,7 @@ namespace NexusFramework.GAS.Editor
             writer.WriteLine("");
         }
 
+        /// <summary>生成技能映射，只有旧工具路径在解析时捕获静态类型。</summary>
         private static void WriteAbilityConfigMethod(IndentedWriter writer)
         {
             writer.WriteLine("/// <summary>通过 ID 获取 Ability 配置</summary>");
@@ -566,7 +574,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("var param = CreateAbilityLogicParam(logicData);");
                 writer.WriteLine("if (param == null) return Array.Empty<AbilityComponentConfig>();");
                 writer.WriteLine("var logicTypeName = logicData.GetType().Name;");
-                writer.WriteLine("configs.Add(new MCConfAbilityLogic");
+                writer.WriteLine("configs.Add(_types == null ? MCConfAbilityLogic.FromLegacy(logicTypeName, param) : new MCConfAbilityLogic");
                 writer.WriteLine("{");
                 writer.Indent++;
                 writer.WriteLine("AbilityLogicType = logicTypeName,");
@@ -584,6 +592,7 @@ namespace NexusFramework.GAS.Editor
             writer.WriteLine("");
         }
 
+        /// <summary>生成使用宿主 Cue 配对的效果表现读取方法。</summary>
         private static void WriteCueConfigMethod(IndentedWriter writer)
         {
             writer.WriteLine("/// <summary>通过 ID 获取 GameplayCue 配置</summary>");
@@ -604,7 +613,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("");
 
                 writer.WriteLine("var cueTypeName = data.CueLogic.GetType().Name;");
-                writer.WriteLine("var cueLogicType = CueHelper.GetCueType(cueTypeName);");
+                writer.WriteLine("var cueLogicType = (_types == null ? CueHelper.GetCueType(cueTypeName) : _types.Cues.GetCueType(cueTypeName));");
                 writer.WriteLine("if (cueLogicType == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -654,6 +663,7 @@ namespace NexusFramework.GAS.Editor
             writer.WriteLine("");
         }
 
+        /// <summary>生成使用宿主 MMC 配对的幅值读取方法。</summary>
         private static void WriteMmcConfigMethod(IndentedWriter writer)
         {
             writer.WriteLine("/// <summary>通过 ID 获取 MMC 配置</summary>");
@@ -674,7 +684,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("");
 
                 writer.WriteLine("var mmcTypeName = data.MmcLogic.GetType().Name;");
-                writer.WriteLine("var mmcLogicType = GasMmcHelper.GetMmcType(mmcTypeName);");
+                writer.WriteLine("var mmcLogicType = (_types == null ? GasMmcHelper.GetMmcType(mmcTypeName) : _types.Mmcs.GetLogicType(mmcTypeName));");
                 writer.WriteLine("var param = CreateMmcParam(data.MmcLogic);");
                 writer.WriteLine("if (mmcLogicType == null || param == null) return null;");
                 writer.WriteLine("");
@@ -779,6 +789,7 @@ namespace NexusFramework.GAS.Editor
         ///     还是断言（在测试里直接 LogError 会被 Test Framework 判为失败，
         ///     掩盖真正的断言信息）。
         /// </summary>
+        /// <summary>生成与实际转换共用同一宿主目录的可用性检查。</summary>
         private static void WriteValidateMethod(IndentedWriter writer)
         {
             writer.WriteLine("/// <summary>");
@@ -803,7 +814,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("    continue;");
                 writer.WriteLine("}");
                 writer.WriteLine("var logicTypeName = row.AbilityLogic.GetType().Name;");
-                writer.WriteLine("if (AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName) == null)");
+                writer.WriteLine("if ((_types == null ? AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName) : _types.Abilities.GetParamType(logicTypeName)) == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
                 writer.WriteLine("problems.Add($\"技能 {row.ID}('{row.Name}') 的逻辑 '{logicTypeName}' 在运行时不可用（缺少实现或未注册）\");");
@@ -1155,6 +1166,7 @@ namespace NexusFramework.GAS.Editor
             writer.WriteLine("");
         }
 
+        /// <summary>生成技能、表现、计算器和任务参数的宿主内递归填充代码。</summary>
         private static void WriteUtilityMethods(IndentedWriter writer)
         {
             writer.WriteLine("// =========================================================");
@@ -1171,7 +1183,7 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (logicData == null) return null;");
                 writer.WriteLine("var logicTypeName = logicData.GetType().Name;");
-                writer.WriteLine("var paramType = AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName);");
+                writer.WriteLine("var paramType = (_types == null ? AbilityLogicFactory.GetAbilityLogicParamType(logicTypeName) : _types.Abilities.GetParamType(logicTypeName));");
                 writer.WriteLine("if (paramType == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -1190,7 +1202,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("");
 
                 // 新表将业务字段放在 Param，旧表可能直接平铺在逻辑行上。
-                writer.WriteLine("return XParamFiller.FillLogicParam(param, logicData);");
+                writer.WriteLine("return XParamFiller.FillLogicParam(param, logicData, _types);");
             }
             writer.Indent--;
             writer.WriteLine("}");
@@ -1204,7 +1216,7 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (cueData == null) return null;");
                 writer.WriteLine("var cueTypeName = cueData.GetType().Name;");
-                writer.WriteLine("var paramType = CueHelper.GetCueLogicParamType(cueTypeName);");
+                writer.WriteLine("var paramType = (_types == null ? CueHelper.GetCueLogicParamType(cueTypeName) : _types.Cues.GetCueLogicParamType(cueTypeName));");
                 writer.WriteLine("if (paramType == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -1222,7 +1234,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
-                writer.WriteLine("return XParamFiller.FillLogicParam(param, cueData);");
+                writer.WriteLine("return XParamFiller.FillLogicParam(param, cueData, _types);");
             }
             writer.Indent--;
             writer.WriteLine("}");
@@ -1236,7 +1248,7 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (mmcData == null) return null;");
                 writer.WriteLine("var mmcTypeName = mmcData.GetType().Name;");
-                writer.WriteLine("var paramType = GasMmcHelper.GetMmcParamType(mmcTypeName);");
+                writer.WriteLine("var paramType = (_types == null ? GasMmcHelper.GetMmcParamType(mmcTypeName) : _types.Mmcs.GetParamType(mmcTypeName));");
                 writer.WriteLine("if (paramType == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -1254,7 +1266,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
-                writer.WriteLine("return XParamFiller.FillLogicParam(param, mmcData);");
+                writer.WriteLine("return XParamFiller.FillLogicParam(param, mmcData, _types);");
             }
             writer.Indent--;
             writer.WriteLine("}");
@@ -1268,7 +1280,7 @@ namespace NexusFramework.GAS.Editor
             {
                 writer.WriteLine("if (taskData == null) return null;");
                 writer.WriteLine("var taskTypeName = taskData.GetType().Name;");
-                writer.WriteLine("var paramType = AbilityLogicFactory.GetAbilityTaskParamType(taskTypeName);");
+                writer.WriteLine("var paramType = (_types == null ? AbilityLogicFactory.GetAbilityTaskParamType(taskTypeName) : _types.Tasks.GetParamType(taskTypeName));");
                 writer.WriteLine("if (paramType == null)");
                 writer.WriteLine("{");
                 writer.Indent++;
@@ -1286,7 +1298,7 @@ namespace NexusFramework.GAS.Editor
                 writer.WriteLine("}");
                 writer.WriteLine("");
 
-                writer.WriteLine("return XParamFiller.FillLogicParam(param, taskData);");
+                writer.WriteLine("return XParamFiller.FillLogicParam(param, taskData, _types);");
             }
             writer.Indent--;
             writer.WriteLine("}");

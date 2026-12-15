@@ -13,6 +13,7 @@ using Unity.Entities;
 
 namespace NexusFramework.GAS.Tests.Runtime
 {
+    /// <summary>用生产宿主回归技能、效果、属性、标签及表现绑定的逐帧发布。</summary>
     public sealed partial class ProductionGASRegressionTests
     {
         private const string ActorType = "test:gas-regression/actor";
@@ -659,12 +660,13 @@ namespace NexusFramework.GAS.Tests.Runtime
             }
         }
 
+        /// <summary>无配置的一级角色仅附加生命槽，不能激活需要法力槽的技能。</summary>
         [Test]
         public void MissingCostSlotBlocksActivation()
         {
             using var host = new Host(10f, useTimeline: false);
             _ = CreateActor(host);
-            var actor = SpawnActor(host, ascId: 999);
+            var actor = SpawnActor(host, ascId: 0);
             AssertSucceededAfterAdvance(host, host.RequestAttributeSet(actor, Stats,
                 new[] { new BattleAttributeDefinition(Health, 17f) }), actor);
             AssertSucceededAfterAdvance(host, host.RequestGrantAbility(actor, FirstAbility), actor);
@@ -1153,8 +1155,10 @@ namespace NexusFramework.GAS.Tests.Runtime
             public override void AbilityTick(GlobalTimer timer) { }
         }
 
+        /// <summary>生产回归宿主，启动时安装完整的角色、技能和属性集依赖。</summary>
         private sealed class Host : GASArchitecture
         {
+            internal string TaskObservation;
             private readonly float _initialMana;
             private readonly bool _useTimeline;
             private readonly bool _useCooldown;
@@ -1168,6 +1172,7 @@ namespace NexusFramework.GAS.Tests.Runtime
 
             protected override float BattleFixedStep => FixedStep;
 
+            /// <summary>注册存在的属性集与技能，缺引用情况由独立负例构造。</summary>
             protected override void OnInit()
             {
                 base.OnInit();
@@ -1197,7 +1202,7 @@ namespace NexusFramework.GAS.Tests.Runtime
                 });
                 model.RegisterAscConfig(ActorConfig, new AscConfigData
                 {
-                    Level = ActorLevel, AttrSetIds = new[] { Stats, ResourcesConfigId, 999 }, AbilityIds = new[] { FirstAbility, SecondAbility },
+                    Level = ActorLevel, AttrSetIds = new[] { Stats, ResourcesConfigId }, AbilityIds = new[] { FirstAbility, SecondAbility },
                     Tags = _cooldownCase == ImmediateCooldownCase.Immune ? new[] { MarkChild } : null
                 });
                 model.RegisterTagHierarchy(new TagHierarchyData
