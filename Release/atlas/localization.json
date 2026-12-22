@@ -1,0 +1,15 @@
+{
+  "install": [
+    "com.nexusframework.localization"
+  ],
+  "packages": [
+    {
+      "file": "../../Assets/NexusFramework/Documentation~/Atlas/core.atlas.json",
+      "digest": "e23c38e7b88325f09a029a2125b9c109a459afc28aaa37c2e1d542685ba5b9aa"
+    },
+    {
+      "file": "../../Assets/NexusFramework.Localization/Documentation~/Atlas/localization.atlas.json",
+      "digest": "5a5fa20a5a72c1af25a9366570d951994f26799c6c4603c18c32a30581a4a8d0"
+    }
+  ]
+}

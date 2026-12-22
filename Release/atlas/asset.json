@@ -1,0 +1,15 @@
+{
+  "install": [
+    "com.nexusframework.asset"
+  ],
+  "packages": [
+    {
+      "file": "../../Assets/NexusFramework/Documentation~/Atlas/core.atlas.json",
+      "digest": "e23c38e7b88325f09a029a2125b9c109a459afc28aaa37c2e1d542685ba5b9aa"
+    },
+    {
+      "file": "../../Assets/NexusFramework.Asset/Documentation~/Atlas/asset.atlas.json",
+      "digest": "0b18d0dedfd182601f44a3635fc6fe10c585afb5ede4fbd54ebc7112a4a4d412"
+    }
+  ]
+}

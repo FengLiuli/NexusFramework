@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v3.0.0-pre.1",
+    "com.nexusframework.presentation": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework.Presentation#presentation-v0.1.0-pre.1"
+  }
+}

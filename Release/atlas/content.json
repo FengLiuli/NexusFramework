@@ -1,0 +1,23 @@
+{
+  "install": [
+    "com.nexusframework.content"
+  ],
+  "packages": [
+    {
+      "file": "../../Assets/NexusFramework/Documentation~/Atlas/core.atlas.json",
+      "digest": "e23c38e7b88325f09a029a2125b9c109a459afc28aaa37c2e1d542685ba5b9aa"
+    },
+    {
+      "file": "../../Assets/NexusFramework.Asset/Documentation~/Atlas/asset.atlas.json",
+      "digest": "0b18d0dedfd182601f44a3635fc6fe10c585afb5ede4fbd54ebc7112a4a4d412"
+    },
+    {
+      "file": "../../Assets/NexusFramework.Localization/Documentation~/Atlas/localization.atlas.json",
+      "digest": "5a5fa20a5a72c1af25a9366570d951994f26799c6c4603c18c32a30581a4a8d0"
+    },
+    {
+      "file": "../../Assets/NexusFramework.Content/Documentation~/Atlas/content.atlas.json",
+      "digest": "d513834fdbba91c70e8c78c411686c5f62f9a85f11bc2d754cfca78d9da72842"
+    }
+  ]
+}

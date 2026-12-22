@@ -1,0 +1,19 @@
+{
+  "install": [
+    "com.nexusframework.gas"
+  ],
+  "packages": [
+    {
+      "file": "../../Assets/NexusFramework/Documentation~/Atlas/core.atlas.json",
+      "digest": "e23c38e7b88325f09a029a2125b9c109a459afc28aaa37c2e1d542685ba5b9aa"
+    },
+    {
+      "file": "../../Assets/NexusFramework.ECS/Documentation~/Atlas/ecs.atlas.json",
+      "digest": "a8cd98416e47f07c498529feee04798d9eabe77f5e02feb4d4fbd62683dbaeda"
+    },
+    {
+      "file": "../../Assets/NexusFramework.GAS/Documentation~/Atlas/gas.atlas.json",
+      "digest": "c9bdd60828c4fe216e68399d063731a2bc1cc341368b980ba5919cf645864ce7"
+    }
+  ]
+}
