@@ -90,3 +90,4 @@ crashlytics-build.properties
 
 # Unity Test Framework outputs. Performance baselines are recorded in docs/progress.
 /TestResults/
+/Tools/**/__pycache__/
