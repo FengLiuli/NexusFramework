@@ -1,0 +1,8 @@
+{
+    "name": "NexusFramework.Presentation",
+    "rootNamespace": "NexusFramework.Presentation",
+    "references": [
+        "NexusFramework"
+    ],
+    "autoReferenced": false
+}

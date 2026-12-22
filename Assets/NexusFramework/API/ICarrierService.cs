@@ -130,14 +130,45 @@ namespace NexusFramework.DataCarrier
         ModifyValuesAtomically
     }
 
-    public readonly struct CarrierField
+    public readonly struct CarrierField : IEquatable<CarrierField>
     {
+        public bool Equals(CarrierField other) => Target.CarrierId == other.Target.CarrierId &&
+            ReferenceEquals(Target.PendingReference, other.Target.PendingReference) && TraitType == other.TraitType && Key == other.Key;
+        public override bool Equals(object obj) => obj is CarrierField other && Equals(other);
+        public override int GetHashCode() => HashCode.Combine(Target.CarrierId, Target.PendingReference, TraitType, Key);
+
         public CarrierField(CarrierTarget target, Type traitType, string key) =>
             (Target, TraitType, Key) = (target, traitType, key);
 
         public CarrierTarget Target { get; }
         public Type TraitType { get; }
         public string Key { get; }
+    }
+
+    public enum NumericRefresh { Capture, Dynamic, Automatic }
+    public enum NumericValueKind { Base, Current }
+
+    /// <summary>贡献幅值为所读字段乘以修改项中的倍率；不提供输入时使用固定幅值。</summary>
+    public readonly struct NumericInput
+    {
+        public CarrierField Field { get; }
+        public NumericValueKind Kind { get; }
+        public NumericRefresh Refresh { get; }
+
+        public NumericInput(CarrierField field, NumericValueKind kind, NumericRefresh refresh) =>
+            (Field, Kind, Refresh) = (field, kind, refresh);
+
+        internal double Read(NumericData value) => Kind == NumericValueKind.Base ? value.BaseValue : value.CurrentValue;
+    }
+
+    /// <summary>持续贡献按目标字段和完整来源键区分，不增加必需服务。</summary>
+    public interface ICarrierNumerics
+    {
+        bool TryGetNumeric(CarrierField field, out NumericData value);
+        bool AddContribution(CarrierField field, string source, CarrierModifier modifier, NumericInput? input = null);
+        bool SetContributionActive(CarrierField field, string source, bool active);
+        bool RemoveContribution(CarrierField field, string source);
+        bool Recalculate(CarrierField field);
     }
 
     public sealed class CarrierValueWrite

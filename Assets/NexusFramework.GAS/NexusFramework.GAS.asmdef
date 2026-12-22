@@ -3,7 +3,8 @@
     "rootNamespace": "NexusFramework.GAS",
     "references": [
         "NexusFramework",
-        "NexusFramework.ECS"
+        "NexusFramework.ECS",
+        "NexusFramework.GAS.Execution"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

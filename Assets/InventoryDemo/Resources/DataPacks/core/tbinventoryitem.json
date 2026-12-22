@@ -1,0 +1,44 @@
+[
+  {
+    "ID": "core:item.potion",
+    "is_void": false,
+    "stack_limit": 5,
+    "category": "consumable",
+    "durability": 0,
+    "slot": "",
+    "use_effect": "core:effect.heal",
+    "equip_effect": "",
+    "name_key": "core:item.potion.name",
+    "description_key": "core:item.potion.description",
+    "icon_key": "core:item.potion.icon",
+    "tags": "core:tag.common"
+  },
+  {
+    "ID": "core:item.ring",
+    "is_void": false,
+    "stack_limit": 1,
+    "category": "equipment",
+    "durability": 100,
+    "slot": "core:slot.hand",
+    "use_effect": "",
+    "equip_effect": "core:effect.power",
+    "name_key": "core:item.ring.name",
+    "description_key": "core:item.ring.description",
+    "icon_key": "core:item.ring.icon",
+    "tags": "core:tag.common"
+  },
+  {
+    "ID": "core:item.retired",
+    "is_void": true,
+    "stack_limit": 1,
+    "category": "consumable",
+    "durability": 0,
+    "slot": "",
+    "use_effect": "",
+    "equip_effect": "",
+    "name_key": "core:item.retired.name",
+    "description_key": "core:item.retired.description",
+    "icon_key": "core:item.retired.icon",
+    "tags": "core:tag.common"
+  }
+]

@@ -1,0 +1,6 @@
+{
+    "name": "NexusFramework.GAS.Execution",
+    "rootNamespace": "NexusFramework.GAS.ECS",
+    "references": ["NexusFramework", "NexusFramework.ECS", "Unity.Entities", "Unity.Collections", "Unity.Burst", "Unity.Mathematics"],
+    "autoReferenced": true
+}

@@ -1,9 +1,24 @@
 # Changelog
 
-最后编辑版本：2.2.0
+## [3.0.0-pre.1]
+
+随 UPM 包交付对应版本的 Atlas 用法知识，入口见 `Documentation~/index.md`。
+
+战斗执行层迁入本包的 `NexusFramework.GAS.Execution` 程序集，粒子模块依赖随之迁入。配套 Core `3.0.0-pre.1` 和 ECS `0.3.0-pre.1`。在 `OnInit` 完成战斗定义登记。表桥仍可选，预设入口需要配套 Config。
+
+效果的即时、持续子组都加入后再排序。手动战斗 World 只建立实际推进的战斗组，独立 World 的公开安装入口在固定步前回放帧首命令缓冲。升级时检查自定义系统是否从手动 World 获取过未被推进的标准组。
+
+早期候选：2.2.1（未发布）
 
 本文件记录 `com.nexusframework.gas` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。
+
+## 2.2.1（候选，未发布）
+
+- 修正 JSON 禁用标签反转，与配套 ECS 一起修正技能互斥、打断、临时标签回收及宿主退出后的表现解绑。
+- 拒绝未知 ASC、缺失配置引用和不完整的技能逻辑；启动后不能补装标签层级或属性集定义。已入队请求使用提交时的配置副本。
+- 生产宿主按 `BattleTypes` 解析技能、任务、Cue、MMC 和目标捕获器。升级时请迁移依赖静态注册的 JSON/Luban 加载代码；无参加载器仍供旧工具使用。
+- 精确依赖 Core `2.2.0` 和 ECS `0.2.0-pre.2`。内置 Cue 的共用音源干扰、Prefab 跟随挂载与粒子根回收问题不在本补丁修复范围；GitHub HTTPS 安装和 IL2CPP 尚无通过证据。
 
 ## 2.2.0
 

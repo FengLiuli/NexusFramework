@@ -14,6 +14,19 @@ namespace NexusFramework.ECS.Tests
         private const string TypeB = "core:actor/b";
         private const string DomainA = "carrier.instance/" + TypeA;
 
+        [Test]
+        public void ReportNumericSlotStorageWithIndependentBasis()
+        {
+            var type = typeof(ECSCarrierService).GetNestedType("AttributeSlot",
+                System.Reflection.BindingFlags.NonPublic);
+            Assert.That(type, Is.Not.Null);
+            int bytes = System.Runtime.InteropServices.Marshal.SizeOf(type);
+            Assert.That(bytes, Is.GreaterThanOrEqualTo(2 * sizeof(int) + 2 * sizeof(double)));
+            UnityEngine.Debug.Log($"ECS_SLOT bytes={bytes} offsets=" +
+                $"{System.Runtime.InteropServices.Marshal.OffsetOf(type, "Basis")}," +
+                $"{System.Runtime.InteropServices.Marshal.OffsetOf(type, "Value")}");
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RegistersMatchingServicesRegardlessOfOrder(bool runtimeFirst)

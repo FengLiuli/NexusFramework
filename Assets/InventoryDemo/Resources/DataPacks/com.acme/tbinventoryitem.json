@@ -1,0 +1,30 @@
+[
+  {
+    "ID": "com.acme:item.potion",
+    "is_void": false,
+    "stack_limit": 9,
+    "category": "consumable",
+    "durability": 0,
+    "slot": "",
+    "use_effect": "core:effect.heal",
+    "equip_effect": "",
+    "name_key": "com.acme:item.potion.name",
+    "description_key": "com.acme:item.potion.description",
+    "icon_key": "com.acme:item.potion.icon",
+    "tags": "core:tag.common"
+  },
+  {
+    "ID": "core:item.potion",
+    "is_void": false,
+    "stack_limit": 6,
+    "category": "consumable",
+    "durability": 0,
+    "slot": "",
+    "use_effect": "core:effect.heal",
+    "equip_effect": "",
+    "name_key": "core:item.potion.name",
+    "description_key": "core:item.potion.description",
+    "icon_key": "core:item.potion.icon",
+    "tags": "core:tag.common"
+  }
+]

@@ -1,7 +1,7 @@
 {
     "name": "NexusFramework.ContentPacks.Tests",
     "rootNamespace": "NexusFramework.ContentPacks.Tests",
-    "references": ["NexusFramework.ContentPacks", "NexusFramework.ContentPacks.Sdk", "NexusFramework", "NexusFramework.Config", "Luban.Runtime", "NexusFramework.Localization", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["NexusFramework.ContentPacks", "NexusFramework.ContentPacks.Sdk", "NexusFramework", "NexusFramework.Config", "Luban.Runtime", "NexusFramework.Localization", "NexusFramework.LocalizationForConfig", "NexusFramework.Config.Demo", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll"],

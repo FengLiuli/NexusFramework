@@ -5,6 +5,7 @@ using NexusFramework.GAS.Models;
 using NexusFramework.GAS.Services;
 using NUnit.Framework;
 using Unity.Entities;
+using Unity.Collections.LowLevel.Unsafe;
 
 namespace NexusFramework.GAS.Tests.Stress
 {
@@ -152,6 +153,31 @@ namespace NexusFramework.GAS.Tests.Stress
                 // DestroyGASCarrier 应在 DestroyEntity 前回收各 attrSet 的 NativeArray
                 Assert.DoesNotThrow(() => _arch.DestroyGASCarrier(carrier));
             }
+        }
+
+        [Test]
+        public void ClosingWorldReleasesAttributesAndPendingEffect()
+        {
+            var carrier = _arch.CreateGASCarrier("TestUnit");
+            var root = _arch.GetModel<GASEntityMapModel>().GetGASEntity(carrier);
+            var attributes = new Unity.Collections.NativeArray<CAttributeData>(1, Unity.Collections.Allocator.Persistent);
+            _em.GetBuffer<BEAttrSet>(root).Add(new BEAttrSet { Code = 1, Attributes = attributes });
+            var attributeHandle = NativeArrayUnsafeUtility.GetAtomicSafetyHandle(attributes);
+
+            // 未推进一帧的请求还没有挂入根实体的效果列表。
+            _effectService.ApplyEffect(12, carrier, carrier);
+            AtomicSafetyHandle tagHandle;
+            using (var query = _em.CreateEntityQuery(ComponentType.ReadOnly<CEffectGrantedTags>()))
+                tagHandle = NativeArrayUnsafeUtility.GetAtomicSafetyHandle(query.GetSingleton<CEffectGrantedTags>().tags);
+            AtomicSafetyHandle.CheckExistsAndThrow(attributeHandle);
+            AtomicSafetyHandle.CheckExistsAndThrow(tagHandle);
+
+            _arch.Dispose();
+            _arch = null;
+
+            Assert.That(_world.IsCreated, Is.False);
+            Assert.Throws<System.ObjectDisposedException>(() => AtomicSafetyHandle.CheckExistsAndThrow(attributeHandle));
+            Assert.Throws<System.ObjectDisposedException>(() => AtomicSafetyHandle.CheckExistsAndThrow(tagHandle));
         }
 
         private void TickWorld(int frames)

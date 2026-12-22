@@ -1,11 +1,15 @@
 {
   "name": "com.nexusframework.content",
-  "version": "0.1.0-pre.1",
+  "version": "0.2.0-pre.1",
   "displayName": "NexusFramework Content",
-  "description": "Local content packs, SDK contracts, localization and optional Config integration for Unity.",
+  "description": "Local content packs and SDK contracts with independent asset and localization services.",
   "unity": "2022.3",
   "unityRelease": "0f1",
   "dependencies": {
-    "com.nexusframework.core": "2.2.0"
-  }
+    "com.nexusframework.core": "3.0.0-pre.1",
+    "com.nexusframework.asset": "0.1.0-pre.1",
+    "com.nexusframework.localization": "0.1.0-pre.1"
+  },
+  "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/content-v0.2.0-pre.1/Assets/NexusFramework.Content/README.md",
+  "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/content-v0.2.0-pre.1/Assets/NexusFramework.Content/CHANGELOG.md"
 }

@@ -1,6 +1,12 @@
 # Changelog
 
-最后编辑版本：2.2.0
+## [3.0.0-pre.1]
+
+随 UPM 包交付对应版本的 Atlas 用法知识，入口见 `Documentation~/index.md`。
+
+扩展载体数值、字段引用和 Cue 契约。迁移时保留旧档，逐项核对自定义 Trait 引用的域、稳定键和读回值。预览组合中的其余九包都精确依赖本版 Core。
+
+上次发布版本：2.2.0
 
 本文件记录 `com.nexusframework.core` 的版本变更。版本号规则见
 [D013](https://github.com/FengLiuli/NexusFramework/blob/main/docs/designs/D013-package-release.md)。

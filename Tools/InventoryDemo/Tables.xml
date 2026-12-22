@@ -1,0 +1,4 @@
+<module name="">
+    <table name="Tbinventoryitem" value="InventoryRow" readSchemaFromFile="true"
+           mode="map" index="ID" input="items.xlsx" />
+</module>

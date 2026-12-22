@@ -6,6 +6,7 @@ using NUnit.Framework;
 
 namespace NexusFramework.ContentPacks.Tests
 {
+    /// <summary>验证清单预检、计划裁决及 Runtime 整批启停的通用契约。</summary>
     public sealed class LocalPackRuntimeTests
     {
         private static readonly Version V1 = new Version(1, 0, 0);
@@ -114,6 +115,52 @@ namespace NexusFramework.ContentPacks.Tests
             Assert.IsTrue(runtime.Start(catalog, new[] { core.Id }).Success);
             CollectionAssert.AreEqual(new[] { "core" }, runtime.ActivePackIds);
             Assert.IsTrue(runtime.Stop().Success);
+        }
+
+        /// <summary>验证 Runtime 的活动来源只在全批完成后发布，并在首次释放前撤销。</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ActiveIdsRemainPrivateDuringApplyAndRelease(bool failLastStart)
+        {
+            var core = new PackManifest("core", V1, 0, Compatible,
+                parts: new[] { new ContentPart(PartKind.Resource, "core.file") });
+            var patch = new PackManifest("mod.patch", V1, 1, Compatible, new[] { Needs(core.Id) },
+                new[] { new ContentPart(PartKind.Text, "mod.text", core.Id) });
+            var catalog = new[] { Bundle(core, patch) };
+            var enabled = new[] { patch.Id, core.Id };
+            var host = new Host();
+            var runtime = new LocalPackRuntime(host);
+            var applyViews = new List<(PackState State, int Count)>();
+            var releaseViews = new List<(PackState State, int Count)>();
+            host.Applying = step =>
+            {
+                applyViews.Add((runtime.State, runtime.ActivePackIds.Count));
+                if (failLastStart && step.Phase == PackPhase.Start && step.Pack.Id == patch.Id)
+                    throw new InvalidOperationException("Injected final start failure.");
+            };
+            host.Releasing = _ => releaseViews.Add((runtime.State, runtime.ActivePackIds.Count));
+
+            var report = runtime.Start(catalog, enabled);
+            Assert.That(report.Success, Is.EqualTo(!failLastStart));
+            if (failLastStart)
+            {
+                Assert.That(report.Failures.Single().Stage, Is.EqualTo("Start"));
+                Assert.That(report.Failures.Single().SourceId, Is.EqualTo(patch.Id));
+                Assert.That(runtime.State, Is.EqualTo(PackState.Stopped));
+            }
+            else
+            {
+                Assert.That(runtime.ActivePackIds, Is.EqualTo(new[] { core.Id, patch.Id }));
+                Assert.That(runtime.Stop().Success, Is.True);
+            }
+
+            // 失败的 Apply 也必须入栈并释放，且释放期间活动来源不可借用。
+            Assert.That(applyViews, Has.Count.EqualTo(6));
+            Assert.That(applyViews, Is.All.EqualTo((PackState.Starting, 0)));
+            Assert.That(releaseViews, Has.Count.EqualTo(applyViews.Count));
+            Assert.That(releaseViews, Is.All.EqualTo((PackState.Stopping, 0)));
+            Assert.That(host.Released, Is.EqualTo(host.Applied.AsEnumerable().Reverse()));
+            Assert.That(runtime.ActivePackIds, Is.Empty);
         }
 
         [Test]

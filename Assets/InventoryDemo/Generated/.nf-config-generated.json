@@ -1,0 +1,8 @@
+{
+  "Generated/ConfigPackRegistration.cs": "9b56f6d02d1c2c7761ea739ce9096255db12de0e26faeed65c9e983131de5db1",
+  "Generated/InventoryRow.cs": "cef985d65409185dac706f4214924b49e9f75c602f93c042877cd32a204d9c73",
+  "Generated/Tables.cs": "76d2d2a502552b15cfc1423ab2a7923449e472028df24f70e3a30cb37eb7bf1b",
+  "Generated/Tbinventoryitem.cs": "7bdfbd303dcd70f9488d1907b9ed39d1f3ee850d5cb09e310deb02e4000d5a30",
+  "Resources/DataPacks/com.acme/tbinventoryitem.json": "bf84f96952984f3d6309b6f88e92dc8c6f6a3dd6ea751f33abb29c1649a3238d",
+  "Resources/DataPacks/core/tbinventoryitem.json": "f27b1de737f84cef29274b8c2fa34a198fffafd3a214e0a0e68f479570ce03c9"
+}

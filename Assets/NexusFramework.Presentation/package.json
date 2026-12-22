@@ -1,0 +1,16 @@
+{
+  "name": "com.nexusframework.presentation",
+  "version": "0.1.0-pre.1",
+  "displayName": "NexusFramework Presentation",
+  "description": "Optional sound, particle and clip handlers for the Core cue API.",
+  "unity": "2022.3",
+  "unityRelease": "0f1",
+  "dependencies": {
+    "com.nexusframework.core": "3.0.0-pre.1",
+    "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.audio": "1.0.0",
+    "com.unity.modules.particlesystem": "1.0.0"
+  },
+  "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/presentation-v0.1.0-pre.1/Assets/NexusFramework.Presentation/README.md",
+  "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/presentation-v0.1.0-pre.1/Assets/NexusFramework.Presentation/CHANGELOG.md"
+}

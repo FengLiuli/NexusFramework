@@ -1,0 +1,33 @@
+{
+    "name": "NexusFramework.Potion.Tests",
+    "rootNamespace": "NexusFramework.Potion.Tests",
+    "references": [
+        "NexusFramework",
+        "NexusFramework.Config",
+        "NexusFramework.Asset",
+        "NexusFramework.Localization",
+        "NexusFramework.ContentPacks",
+        "NexusFramework.ContentPacks.Sdk",
+        "NexusFramework.Content.Integration",
+        "NexusFramework.Presentation",
+        "NexusFramework.Inventory",
+        "NexusFramework.Inventory.Demo",
+        "NexusFramework.GAS",
+        "NexusFramework.GAS.Execution",
+        "NexusFramework.ECS",
+        "Luban.Runtime",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "autoReferenced": false
+}

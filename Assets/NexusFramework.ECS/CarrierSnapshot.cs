@@ -176,13 +176,13 @@ namespace NexusFramework.ECS
         private readonly string[] mExactTags;
         private readonly string[] mTagLineage;
 
-        internal SnapshotRow(Entity entity, int typeId, Dictionary<Type, SnapshotTrait> traits, string[] tags, int? battleLevel = null,
+        internal SnapshotRow(Entity entity, int typeId, Dictionary<Type, SnapshotTrait> traits, string[] tags, object extension = null,
             Dictionary<int, Dictionary<string, double>> keyedAttributes = null, ECSCarrierService.ReferenceView reference = null)
         {
             Reference = reference;
             Entity = entity;
             TypeId = typeId;
-            BattleLevel = battleLevel;
+            Extension = extension;
             mKeyedAttributes = keyedAttributes;
             Traits = traits.Count == 0 ? EmptyTraits : new ReadOnlyDictionary<Type, SnapshotTrait>(new Dictionary<Type, SnapshotTrait>(traits));
             if (tags.Length == 0)
@@ -204,7 +204,7 @@ namespace NexusFramework.ECS
 
         internal Entity Entity { get; }
         internal int TypeId { get; }
-        internal int? BattleLevel { get; }
+        internal object Extension { get; }
         internal ECSCarrierService.ReferenceView Reference { get; }
         private readonly Dictionary<int, Dictionary<string, double>> mKeyedAttributes;
 

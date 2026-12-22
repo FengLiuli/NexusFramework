@@ -1,8 +1,10 @@
 # NexusFramework Core
 
-最后编辑版本：2.2.0
+**3.0.0-pre.1** · [Git 安装依赖](https://github.com/FengLiuli/NexusFramework/blob/core-v3.0.0-pre.1/Release/upm/core.json) · [Atlas 用法知识](Documentation~/index.md)
 
-**从旧版升级时请核对 API 迁移说明。** 现行示例与迁移见 [Core 指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/guides/G002-core-quickstart.md)和[安装指南](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/guides/G001-install-and-release.md)。
+最后编辑版本：3.0.0-pre.1
+
+**从旧版升级时请核对 API 迁移说明。** 参见 [All 3.0 迁移](https://github.com/FengLiuli/NexusFramework/blob/all-v3.0.0-pre.1/Assets/NexusFramework.All/README.md#从旧版升级)。
 
 **从 2.0.0 升级需迁移公共 API。** 参见 [2.1.0 变更日志](./CHANGELOG.md)及[迁移表](https://github.com/FengLiuli/NexusFramework/blob/core-v2.1.0/docs/implementations/I002-core-service-composition.md#api-迁移与-core-示例)。
 
@@ -14,17 +16,17 @@
 
 在宿主工程的 `Packages/manifest.json` 中添加：
 
-键是 Core 的 UPM 包名。`?path=` 指向仓库里的 Core 包目录，`#core-v2.2.0` 固定发布标签；把这条依赖合并到现有 `dependencies` 中。
+键是 Core 的 UPM 包名。`?path=` 指向仓库里的 Core 包目录，`#core-v3.0.0-pre.1` 固定发布标签；把这条依赖合并到现有 `dependencies` 中。
 
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v2.2.0"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v3.0.0-pre.1"
   }
 }
 ```
 
-将 `#core-v2.2.0` 替换为目标版本 tag（命名规则：`core-v<version>`）。同一仓库的 GAS 包必须单独声明，UPM 不会根据 `?path=` 自动解析同仓库依赖。
+将 `#core-v3.0.0-pre.1` 替换为目标版本 tag（命名规则：`core-v<version>`）。同一仓库的 GAS 包必须单独声明，UPM 不会根据 `?path=` 自动解析同仓库依赖。
 
 ## 依赖与要求
 
@@ -35,7 +37,7 @@
 
 ## 最小示例
 
-以下为 2.1.0 的历史示例；2.2.0 请使用上方固定版本的 Core 指南。
+以下为 2.1.0 的历史示例，当前接入方式见同包的用法知识。
 
 ```csharp
 using NexusFramework;
@@ -146,6 +148,70 @@ public sealed class GameBootstrap : MonoBehaviour
 - `ICarrierService` 和 `ITagService` 是普通服务契约，通过 `GetService<T>()` 获取。
 - `ArchitectureAfterShutdownEvent` 仅在正常关闭成功后通知仍有效的订阅。此时组件已解绑，依赖组件的收尾请使用 `ArchitectureBeforeShutdownEvent`。
 
+## 托管载体的定义引用
+
+本节对应当前工作树。安装已发布标签时请先核对该版本的 API。
+
+```csharp
+using NexusFramework.DataCarrier;
+
+public struct ItemDomain : IIdRefDomain
+{
+    public string Name => "game.items";
+}
+
+[System.Serializable]
+public sealed class Loadout : DataTrait
+{
+    public int Level;
+    public NumericData Health;
+    public System.Collections.Generic.List<int> Runes;
+    public IdRef<ItemDomain> Main, Other;
+}
+```
+
+从当前架构取得 `IIDService` 实例 `ids`，调用 `ids.Intern(IdRef<ItemDomain>.Domain, key)`
+为定义登记稳定键。用返回的正整数构造 `new IdRef<ItemDomain>(id)`。
+同一声明可以在多个 Trait 复用。域标记只说明查哪个域，登记和授权仍遵守 ID 服务的约定。
+跨架构时重新查键，禁止把旧会话的整数直接交给新会话。
+
+`GetTrait<T>` 的副本保留本会话编号和数值双值。`BaseCarrierService.SerializeCarrier`
+在副本上清空引用编号并保存字段名、域和键。重建目录后再调用 `DeserializeCarrier`。
+字段缺失、重复、域不符或键已失效时，该字段恢复为 0 并给出警告。空引用保留 0。
+字段改名或迁移域时，需要显式转换旧档。普通整数按原值保留。
+
+自动处理限于 Unity 可序列化的直接实例字段，包括基类字段和带 `[SerializeField]` 的私有字段。
+嵌套对象、数组和列表内的引用需要项目显式处理。实现 `IIdRefTrait` 的类型仍由手工回调完整处理，
+自行校验域与顺序。单独调用 `ToJson()` 是同会话的数据描述，不能替代载体存档。
+泛型载体接口仍要求 `class, IDataTrait`。该路径仅在托管 Core 上验证。
+
+## 绑定一次性和持续表现
+
+当前工作树提供 `NexusFramework.ICueHandler<T>` 和 `CueBinding<T>`。项目用结构体传递表现参数，
+在 `Present` 中播放一次或更新现有表现，在 `Clear` 中释放这个处理器拥有的资源。
+
+```csharp
+// DoorOpened 和 Rain 是项目定义的结构体。weather 保存实际雨量。
+using var door = new CueBinding<DoorOpened>();
+using var rain = new CueBinding<Rain>(() => new Rain(weather.Amount));
+var subscription = architecture.RegisterEvent<DoorOpened>(door.Present);
+try
+{
+    door.Bind(speaker);
+    rain.Bind(rainView);  // 立即读取当前雨量
+    // 玩法改变雨量后调用 rain.Refresh()，重复刷新不会重复结算。
+}
+finally
+{
+    subscription.UnRegister();
+}
+```
+
+让两个绑定和订阅存活到视图退出。单个绑定只持有一个处理器。重复绑定同一实例不会重播。
+替换先清理旧处理器，旧视图随后调用 `Unbind(oldView)` 不影响新视图。迟绑定不补发事件。
+处理器和状态读取异常由 Core 记录。游戏负责结算、时间和多来源状态，表现无需 Controller。
+完整生命周期示例见仓库 `Tools/CoreContracts/CueContracts.cs`。
+
 ## 文档与链接
 
 - [CHANGELOG.md](./CHANGELOG.md)
@@ -168,4 +234,8 @@ public sealed class GameBootstrap : MonoBehaviour
 
 | 关联包 | 版本 | 说明 |
 |---|---|---|
-| `com.nexusframework.gas` | 2.1.0 | 精确依赖 Core 2.1.0；仓库回归环境 Unity 2022.3.62f2c1 |
+| `com.nexusframework.ecs` | 0.3.0-pre.1 | 依赖 Core 3.0.0-pre.1 |
+| `com.nexusframework.gas` | 3.0.0-pre.1 | 依赖 Core 3.0.0-pre.1 和 ECS 0.3.0-pre.1 |
+| `com.nexusframework.gas` | 2.1.0 | 历史组合，依赖 Core 2.1.0 |
+
+相同版本号下，工作树新增的类型化预设、贡献和 Cue 接口可能尚未包含在已有标签中。用实际 Git 提交和锁文件确认来源。

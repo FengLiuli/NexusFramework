@@ -84,7 +84,7 @@ namespace NexusFramework.ECS
             return tagId != 0 && AddAttachment(Runtime.Entities, entity, tagId, source);
         }
 
-        internal bool AddBattleTag(EntityManager entities, Entity root, int tagId, Entity source = default) =>
+        internal bool AddTagSource(EntityManager entities, Entity root, int tagId, Entity source = default) =>
             Runtime.CanMutate && AddAttachment(entities, root, tagId, entitySource: source);
 
         private static bool AddAttachment(EntityManager entities, Entity root, int tagId,
@@ -173,7 +173,7 @@ namespace NexusFramework.ECS
             return ids;
         }
 
-        internal bool HasBattleTag(EntityManager entities, Entity root, int tagId, Entity source)
+        internal bool HasTagSource(EntityManager entities, Entity root, int tagId, Entity source)
         {
             if (!entities.Exists(root) || !entities.HasBuffer<TagAttachment>(root)) return false;
             var buffer = entities.GetBuffer<TagAttachment>(root, isReadOnly: true);
@@ -183,7 +183,7 @@ namespace NexusFramework.ECS
             return false;
         }
 
-        internal bool RemoveBattleTagSource(EntityManager entities, Entity root, Entity source)
+        internal bool RemoveTagSource(EntityManager entities, Entity root, Entity source)
         {
             // 关闭时 Runtime 已停止公开访问，仍需通过拥有该根实体的 World 回收战斗来源。
             if (source == Entity.Null || !entities.Exists(root) || !entities.HasBuffer<TagAttachment>(root)) return false;

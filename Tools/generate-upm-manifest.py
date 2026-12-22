@@ -10,6 +10,9 @@ FOLDERS = {
     'ecs': 'NexusFramework.ECS',
     'gas': 'NexusFramework.GAS',
     'config': 'NexusFramework.Config',
+    'asset': 'NexusFramework.Asset',
+    'localization': 'NexusFramework.Localization',
+    'presentation': 'NexusFramework.Presentation',
     'content': 'NexusFramework.Content',
     'inventory': 'NexusFramework.Inventory',
     'all': 'NexusFramework.All',
@@ -53,7 +56,7 @@ def generate(packages, inventory, luban):
             folder = folders[name].resolve()
             version, dependencies = read_package(folder, name)
             if name == PREFIX + 'all' and set(dependencies) != {PREFIX + key for key in FOLDERS if key != 'all'}:
-                raise ValueError('All must depend on exactly the six NexusFramework packages.')
+                raise ValueError('All must declare each individual NexusFramework package exactly once.')
             visiting.add(name)
             for dependency, expected in dependencies.items():
                 if not dependency.startswith('com.unity.'):

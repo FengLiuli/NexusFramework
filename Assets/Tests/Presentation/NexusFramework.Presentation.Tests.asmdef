@@ -1,0 +1,21 @@
+{
+    "name": "NexusFramework.Presentation.Tests",
+    "rootNamespace": "NexusFramework.Presentation.Tests",
+    "references": [
+        "NexusFramework",
+        "NexusFramework.Presentation",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "autoReferenced": false
+}

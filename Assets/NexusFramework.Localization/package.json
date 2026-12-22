@@ -1,0 +1,13 @@
+{
+  "name": "com.nexusframework.localization",
+  "version": "0.1.0-pre.1",
+  "displayName": "NexusFramework Localization",
+  "description": "Layered translation catalog, language fallback and an optional Config table adapter.",
+  "unity": "2022.3",
+  "unityRelease": "0f1",
+  "dependencies": {
+    "com.nexusframework.core": "3.0.0-pre.1"
+  },
+  "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/localization-v0.1.0-pre.1/Assets/NexusFramework.Localization/README.md",
+  "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/localization-v0.1.0-pre.1/Assets/NexusFramework.Localization/CHANGELOG.md"
+}

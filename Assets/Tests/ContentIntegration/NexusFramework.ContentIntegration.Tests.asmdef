@@ -1,0 +1,27 @@
+{
+    "name": "NexusFramework.ContentIntegration.Tests",
+    "rootNamespace": "NexusFramework.ContentIntegration.Tests",
+    "references": [
+        "NexusFramework",
+        "NexusFramework.Asset",
+        "NexusFramework.Localization",
+        "NexusFramework.ContentPacks.Sdk",
+        "NexusFramework.ContentPacks",
+        "NexusFramework.Content.Integration",
+        "NexusFramework.Config",
+        "Luban.Runtime",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "autoReferenced": false
+}

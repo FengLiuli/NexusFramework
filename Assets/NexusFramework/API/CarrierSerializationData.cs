@@ -19,10 +19,11 @@ namespace NexusFramework.DataCarrier
         public IdRefSerializationData[] idRefs;
     }
 
-    /// <summary>Trait 内一处 id 引用的存档形态：只写域名与稳定 key。</summary>
+    /// <summary>声明式引用按字段名匹配。手工 IIdRefTrait 仍按原有顺序匹配。</summary>
     [Serializable]
     public class IdRefSerializationData
     {
+        public string field;
         public string domain;
         public string key;
     }

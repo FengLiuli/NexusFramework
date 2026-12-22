@@ -84,7 +84,7 @@ namespace NexusFramework.GAS.Tests.Runtime
                 DemoTableAbilities.Register();
                 var loader = new NexusFramework.GAS.Config.LubanConfigLoader();
                 loader.LoadTablesForEditor(Application.dataPath + "/Demo/DataGenerated/Luban/Json/GAS");
-                loader.RegisterAllConfigTo(GetModel<Models.ConfigModel>());
+                NexusFramework.GAS.Config.RequiredBattleTables.RegisterRequiredActor(loader, GetModel<Models.ConfigModel>(), 0);
             }
         }
 

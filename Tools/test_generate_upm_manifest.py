@@ -10,7 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'com.nexusframework.'
 LUBAN = 'com.code-philosophy.luban'
 PREVIEW = '0.1.0-pre.1'
-CORE = '2.2.0'
+# Keep the checked-in and staged sets independent of the manifest generator.
+ALL_SETS = {
+    PREVIEW: ('2.2.0', '0.2.0-pre.2', '2.2.1', PREVIEW, PREVIEW),
+    '3.0.0-pre.1': ('3.0.0-pre.1', '0.3.0-pre.1', '3.0.0-pre.1', '0.2.0-pre.1', '0.2.0-pre.1'),
+}
 
 
 def read(path):
@@ -26,11 +30,15 @@ class ManifestTests(unittest.TestCase):
         self.script.parent.mkdir()
         shutil.copyfile(ROOT / 'Tools' / self.script.name, self.script)
         self.assets = self.root / 'Assets'
-        for suffix in ('', '.ECS', '.GAS', '.Config', '.Content', '.All'):
+        for suffix in ('', '.ECS', '.GAS', '.Config', '.Content', '.Asset', '.Localization', '.Presentation', '.All'):
             target = self.assets / ('NexusFramework' + suffix)
             target.mkdir(parents=True)
             shutil.copyfile(ROOT / 'Assets' / target.name / 'package.json', target / 'package.json')
         self.inventory = self.root / 'External Packages/Inventory'
+        self.all_package = read(self.assets / 'NexusFramework.All/package.json')
+        self.assertIn(self.all_package['version'], ALL_SETS)
+        self.versions = dict(zip(('core', 'ecs', 'gas', 'config', 'content'),
+                                 ALL_SETS[self.all_package['version']]))
         self.host = self.root / 'Consumer/Packages/manifest.json'
         self.host.parent.mkdir(parents=True)
         self.host.write_text('{"dependencies":{"other":"1.0.0"}}', encoding='utf-8')
@@ -56,29 +64,41 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(set(fragment), {'dependencies'})
         return fragment['dependencies']
 
-    def test_all_declares_six_exact_versions(self):
-        package = read(self.assets / 'NexusFramework.All/package.json')
-        self.assertEqual((package['name'], package['version']), (PREFIX + 'all', PREVIEW))
+    def test_all_declares_nine_exact_versions(self):
+        package = self.all_package
+        self.assertEqual(package['name'], PREFIX + 'all')
         self.assertEqual(package['dependencies'], {
-            PREFIX + 'core': CORE, PREFIX + 'ecs': '0.2.0-pre.1', PREFIX + 'gas': '2.2.0',
-            PREFIX + 'config': PREVIEW, PREFIX + 'content': PREVIEW, PREFIX + 'inventory': PREVIEW,
+            **{PREFIX + key: version for key, version in self.versions.items()},
+            PREFIX + 'inventory': PREVIEW,
+            PREFIX + 'asset': PREVIEW, PREFIX + 'localization': PREVIEW, PREFIX + 'presentation': PREVIEW,
         })
 
     def test_all_requires_inventory_without_partial_output(self):
         self.invoke('all', error='--inventory')
 
     def test_all_with_external_inventory_and_pinned_luban(self):
-        self.package(self.inventory, PREFIX + 'inventory', PREVIEW, {PREFIX + 'core': CORE})
+        self.package(self.inventory, PREFIX + 'inventory', PREVIEW, {PREFIX + 'core': self.versions['core']})
         deps = self.invoke('all', '--inventory', self.inventory)
         self.assertEqual(set(deps), {PREFIX + key for key in
-                         ('all', 'core', 'ecs', 'gas', 'config', 'content', 'inventory')} | {LUBAN})
+                         ('all', 'core', 'ecs', 'gas', 'config', 'content', 'inventory',
+                          'asset', 'localization', 'presentation')} | {LUBAN})
         self.assertEqual(deps[PREFIX + 'inventory'], 'file:' + self.inventory.as_posix())
         self.assertEqual(deps[LUBAN], read(ROOT / 'Packages/manifest.json')['dependencies'][LUBAN])
         self.assertRegex(deps[LUBAN], r'^https://.+\.git#[a-f0-9]{40}$')
 
     def test_selected_packages_without_inventory_or_all(self):
         deps = self.invoke('gas', 'content', 'config', 'gas')
-        self.assertEqual(set(deps), {PREFIX + key for key in ('core', 'ecs', 'gas', 'config', 'content')} | {LUBAN})
+        self.assertEqual(set(deps), {PREFIX + key for key in
+                         ('core', 'ecs', 'gas', 'config', 'content', 'asset', 'localization')} | {LUBAN})
+
+    def test_independent_packages_only_bring_core(self):
+        for name in ('asset', 'localization', 'presentation'):
+            with self.subTest(package=name):
+                self.assertEqual(set(self.invoke(name)), {PREFIX + 'core', PREFIX + name})
+
+    def test_content_requires_asset_and_localization_but_no_table_or_gameplay_package(self):
+        self.assertEqual(set(self.invoke('content')),
+                         {PREFIX + key for key in ('core', 'content', 'asset', 'localization')})
 
     def test_gas_only_resolves_transitive_sources_without_luban(self):
         self.assertEqual(self.invoke('gas'), {
@@ -88,7 +108,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_inventory_can_use_default_path_and_transitive_config(self):
         self.package(self.assets / 'NexusFramework.Inventory', PREFIX + 'inventory', PREVIEW,
-                     {PREFIX + 'config': PREVIEW})
+                     {PREFIX + 'config': self.versions['config']})
         deps = self.invoke('inventory')
         self.assertEqual(set(deps), {PREFIX + 'inventory', PREFIX + 'config', PREFIX + 'core', LUBAN})
 

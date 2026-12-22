@@ -1,0 +1,12 @@
+{
+    "name": "NexusFramework.Content.Integration",
+    "rootNamespace": "NexusFramework.Content.Integration",
+    "references": [
+        "NexusFramework",
+        "NexusFramework.Asset",
+        "NexusFramework.Localization",
+        "NexusFramework.ContentPacks",
+        "NexusFramework.ContentPacks.Sdk"
+    ],
+    "autoReferenced": false
+}

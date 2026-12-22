@@ -3,12 +3,14 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
-import time
+import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
+TEST_PROCESS = runpy.run_path(str(ROOT / 'Tools/unity_test_process.py'))
 LUBAN = 'com.code-philosophy.luban'
 EXPLICIT = 'NexusFramework.GasConfigOfficial.Tests.GasConfigOfficialTests.EditorToolsValidateAndGenerateEmptyProject'
 CORE = 'com.nexusframework.core'
@@ -107,6 +109,8 @@ public sealed class StandaloneGasTests
     tests = Path('Assets/Tests') / ('GasConfigOfficial' if host.name == 'Gas' else 'ConfigDataPacks')
     shutil.copytree(ROOT / tests, host / tests)
     if host.name == 'Gas':
+        onboarding = Path('Assets/Tests/GasConfigOnboarding')
+        shutil.copytree(ROOT / onboarding, host / onboarding)
         for tool in ['ConfigDataPacks', 'Luban', 'Luban.Agent']:
             shutil.copytree(ROOT / 'Tools' / tool, host / 'Tools' / tool, ignore=shutil.ignore_patterns('__pycache__'))
         for file in ['ConfigDataPacks/config_data_packs.py', 'Luban/Luban.dll', 'Luban.Agent/Luban.Agent.dll']:
@@ -135,25 +139,45 @@ def check_xml(xml, suite):
         require(len(cases) == len(passed) == 1 and passed[0].get('fullname') == expected, f'Wrong test: {xml}')
     elif suite == 'Gas':
         official = EXPLICIT.rsplit('.', 1)[0] + '.'
+        # The workspace still shares the published legacy Config version. Test the API Unity actually exposes.
+        config = read(xml.parent / 'Gas/Local' / CONFIG / 'package.json')
+        expected = ('LegacyConfigExposesTableBridgeWithoutGameplayCatalog' if config['version'] == '0.1.0-pre.1'
+                    else 'SameRowInDistinctTablesDeliversIndependentTypedGameplayObjects')
         require(sum(c.get('fullname', '').startswith(official) for c in passed) >= 9
+                and any(c.get('name') == expected for c in passed)
                 and skipped == [EXPLICIT], f'Incomplete GAS suite: {xml}')
     else:
         require(len(passed) >= 48 and not skipped, f'Incomplete Config suite: {xml}')
 
 
-def run(unity, host, suite, deps):
+def stage_presets(host):
+    tools = ROOT / 'Tools/ConfigDataPacks'
+    output = host.parent / 'PresetInput'
+    command = [sys.executable, '-I', tools / 'config_data_packs.py', 'generate',
+               tools / 'Template/config-pack.json', '--output-root', output]
+    subprocess.run(command, check=True)
+    subprocess.run([*command, '--check'], check=True)
+    tests = host / 'Assets/Tests/ConfigDataPacks/Editor'
+    shutil.copytree(output / 'Generated', tests / 'PresetRows')
+    shutil.copyfile(tools / 'PresetCatalogTests.cs', tests / 'PresetCatalogTests.cs')
+    for path in (output / 'Resources').rglob('*.json'):
+        fixture = host / 'Assets' / path.relative_to(output)
+        require(read(fixture) == read(path), f'Generated input differs from fixture: {fixture}')
+
+
+def run(unity, host, suite, deps, timeout=TEST_PROCESS['DEFAULT_TIMEOUT']):
     prefix = host.parent / suite
     xml = prefix.with_suffix('.xml')
     cmd = [unity, '-projectPath', host, '-batchmode', '-nographics', '-runTests', '-testPlatform', 'EditMode',
            '-testResults', xml, '-logFile', prefix.with_suffix('.log')]
     if suite == 'GasExplicit':
         cmd.extend(['-testFilter', EXPLICIT])
-    start = time.monotonic()
+    state = {}
     try:
-        code = subprocess.run(cmd, timeout=360).returncode
+        code = TEST_PROCESS['run_unity'](cmd, xml, state, timeout).returncode
     except subprocess.TimeoutExpired:
         code = 'timeout'
-    save(prefix.with_suffix('.json'), {'code': code, 'seconds': time.monotonic() - start})
+    save(prefix.with_suffix('.json'), dict(state, code=code))
     check_xml(xml, suite)
     lock = read(host / 'Packages/packages-lock.json')['dependencies']
     for key in (CONFIG, LUBAN, GAS, ECS, ADDRESSABLES):
@@ -176,13 +200,20 @@ def main():
     parser.add_argument('--luban', type=Path)
     parser.add_argument('--compare', type=Path, help='Previous inputs.json')
     parser.add_argument('--unity', type=Path, help='Path to Unity.exe')
+    parser.add_argument('--timeout', type=int, default=TEST_PROCESS['DEFAULT_TIMEOUT'],
+                        help='Total seconds per Unity process, including exit (default %(default)s)')
+    parser.add_argument('--presets-only', action='store_true',
+                        help='Stage only Core, Config and Luban with freshly generated preset mappings.')
     args = parser.parse_args()
     revision = read(ROOT / 'Packages/packages-lock.json')['dependencies'][LUBAN]['hash']
     luban = (args.luban or ROOT / 'Library/PackageCache' / f'{LUBAN}@{revision[:10]}').resolve()
     out = args.output.resolve()
     require(not out.is_relative_to(ROOT) and not out.is_relative_to(luban), 'Use a fresh directory outside the sources')
     out.mkdir(parents=True, exist_ok=False)
-    hosts = {name: stage(out / name, luban) for name in ('Config', 'GasOnly', 'Gas')}
+    names = ('Config',) if args.presets_only else ('Config', 'GasOnly', 'Gas')
+    hosts = {name: stage(out / name, luban) for name in names}
+    if args.presets_only:
+        stage_presets(out / 'Config')
     inputs = {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in out.rglob('*') if p.is_file()}
     save(out / 'inputs.json', inputs)
@@ -193,10 +224,14 @@ def main():
     print('Staged', out, 'Expected Luban revision:', revision, flush=True)
     if args.unity:
         failures = []
-        for suite in ('GasOnly', 'GasExplicit', 'Gas', 'Config'):
+        for suite in (('Config',) if args.presets_only else ('GasOnly', 'GasExplicit', 'Gas', 'Config')):
             host = 'Gas' if suite == 'GasExplicit' else suite
             try:
-                run(args.unity.resolve(), out / host, suite, hosts[host])
+                run(args.unity.resolve(), out / host, suite, hosts[host], args.timeout)
+                if args.presets_only:
+                    cases = ET.parse(out / 'Config.xml').findall('.//test-case')
+                    require(sum('.PresetCatalogTests.' in c.get('fullname', '') for c in cases) >= 6,
+                            'Missing preset mapping tests')
             except (ValueError, FileNotFoundError, ET.ParseError) as error:
                 failures.append(suite)
                 print(suite, 'FAILED:', error, flush=True)

@@ -76,6 +76,7 @@ namespace NexusFramework.ECS
             mKeyedAttributeSets.Clear();
             mAttributeSets.Clear();
             mAttributeRules.Clear();
+            mContributions.Clear();
             mIds = null;
             mTypeAccess = null;
             mInstanceAccess = null;
@@ -145,6 +146,9 @@ namespace NexusFramework.ECS
             var root = entities.GetComponentData<CarrierRoot>(entity);
             Runtime.ReclaimRoot(carrierId, entity, changed);
             if (Runtime.ClosingRequested) return false;
+            if (mContributions.Count != 0 && entities.HasBuffer<AttributeSlot>(entity))
+                foreach (var slot in entities.GetBuffer<AttributeSlot>(entity, isReadOnly: true))
+                    mContributions.Remove((entity, slot.SetId, slot.SlotId));
             entities.DestroyEntity(entity);
             mRoutes.Remove(carrierId);
             Runtime.DeferRelease(mTypeDomains[root.TypeId], carrierId, mInstanceAccess);
@@ -286,6 +290,9 @@ namespace NexusFramework.ECS
             return IdKey.TryParse(setKey, true, out var key) && mKeyedAttributeSets.TryGetValue(key.Value, out definition);
         }
 
+        internal bool TryGetTraitFields(Type type, out AttributeSetDefinition definition) =>
+            mTraitAttributeSets.TryGetValue(type, out definition);
+
         public bool RegisterAttributeRule(string key, AttributeRule rule) => Runtime.CanMutate && rule != null &&
             IdKey.TryParse(key, true, out var parsed) && mAttributeRules.TryAdd(parsed.Value, rule);
 
@@ -313,14 +320,14 @@ namespace NexusFramework.ECS
                 if (values == null)
                 {
                     for (var i = 0; i < definition.InitialValues.Count; i++)
-                        pending.Add(new AttributeSlot { SetId = definition.Id, SlotId = i, Value = definition.InitialValues[i] });
+                        pending.Add(new AttributeSlot(definition.Id, i, definition.InitialValues[i]));
                     continue;
                 }
                 if (values.Count == 0) return false;
                 foreach (var field in values)
                 {
                     if (!definition.TryGetSlot(field.Key, out var slot) || !IsFinite(field.Value)) return false;
-                    pending.Add(new AttributeSlot { SetId = definition.Id, SlotId = slot, Value = field.Value });
+                    pending.Add(new AttributeSlot(definition.Id, slot, field.Value));
                 }
             }
 
@@ -339,6 +346,7 @@ namespace NexusFramework.ECS
             for (var i = buffer.Length - 1; i >= 0; i--)
             {
                 if (buffer[i].SetId != definition.Id) continue;
+                mContributions.Remove((entity, definition.Id, buffer[i].SlotId));
                 buffer.RemoveAtSwapBack(i);
                 removed = true;
             }
@@ -369,14 +377,36 @@ namespace NexusFramework.ECS
         {
             value = default;
             return attribute.Owner == this && Runtime.CanAccess &&
-                TryReadAttributeSlot(Runtime.Entities, attribute.Entity, attribute.SetId, attribute.SlotId, out value);
+                TryReadAttributeSlot(Runtime.Entities, attribute.Entity, attribute.SetId, attribute.SlotId, out value, false);
+        }
+
+        internal bool TryGetStoredBasis(BoundAttribute attribute, out double basis)
+        {
+            basis = default;
+            return attribute.Owner == this && Runtime.CanAccess &&
+                TryReadAttributeSlot(Runtime.Entities, attribute.Entity, attribute.SetId, attribute.SlotId, out basis, true);
+        }
+
+        // 扩展分两阶段提交基础值与结算结果。保留另一半，不用临时投影覆盖永久数值。
+        internal bool TryWriteStoredPart(BoundAttribute target, double value, bool writeCurrent, out bool changed)
+        {
+            changed = false;
+            if (target.Owner != this || !Runtime.CanMutate || !IsFinite(value) ||
+                !TryReadAttributeSlot(Runtime.Entities, target.Entity, target.SetId, target.SlotId, out var other, writeCurrent))
+                return false;
+            return TryWriteAttributeSlot(Runtime.Entities, target.Entity, target.SetId, target.SlotId,
+                writeCurrent ? other : value, writeCurrent ? value : other, out changed);
         }
 
         internal bool TrySetStoredValue(BoundAttribute target, double value, out bool changed)
         {
             changed = false;
-            return target.Owner == this && Runtime.CanMutate &&
-                TryWriteAttributeSlot(Runtime.Entities, target.Entity, target.SetId, target.SlotId, value, out changed);
+            if (target.Owner != this || !Runtime.CanMutate || !IsFinite(value)) return false;
+            double current = value;
+            if ((mContributions.Count != 0 || Runtime.ModifierSource != null) &&
+                !Runtime.RunAttributePhase(() => EvaluateCurrent(target, value, out current))) return false;
+            return Runtime.CanMutate && TryWriteAttributeSlot(Runtime.Entities, target.Entity, target.SetId,
+                target.SlotId, value, current, out changed);
         }
 
         internal bool[] ApplyStoredNumericPhase(IReadOnlyList<NumericOperation> operations) =>
@@ -393,11 +423,12 @@ namespace NexusFramework.ECS
             for (var i = 0; i < operations.Length && !Runtime.ClosingRequested; i++)
             {
                 var operation = operations[i];
-                if (!TryGetStoredValue(operation.Target, out var current)) continue;
                 var target = operation.Target;
+                if (target.Owner != this || !TryReadAttributeSlot(Runtime.Entities, target.Entity,
+                        target.SetId, target.SlotId, out var basis, true)) continue;
                 var key = (target.Entity, target.SetId, target.SlotId);
                 if (!groups.TryGetValue(key, out var group))
-                    groups.Add(key, group = new AttributeWrite(target, current));
+                    groups.Add(key, group = new AttributeWrite(target, basis));
                 group.Operations.Add(i);
                 if (operation.Rejection == Status.Conflict) group.Status = Status.Conflict;
                 if (group.Status != Status.Succeeded) continue;
@@ -414,7 +445,8 @@ namespace NexusFramework.ECS
             {
                 if (Runtime.ClosingRequested) return results;
                 if (group.Status == Status.Succeeded &&
-                    (!mmc.TryEvaluate(group.Current, group.Modifiers, out group.Result) || !IsFinite(group.Result)))
+                    (!mmc.TryEvaluate(group.Basis, group.Modifiers, out group.NewBasis) ||
+                     !EvaluateCurrent(group.Target, group.NewBasis, out group.Result)))
                     group.Status = Status.ValidationFailed;
             }
             if (Runtime.ClosingRequested) return results;
@@ -424,8 +456,8 @@ namespace NexusFramework.ECS
                 {
                     var target = group.Target;
                     var buffer = Runtime.Entities.GetBuffer<AttributeSlot>(target.Entity);
-                    buffer[FindSlot(buffer, target.SetId, target.SlotId)] = new AttributeSlot
-                        { SetId = target.SetId, SlotId = target.SlotId, Value = group.Result };
+                    buffer[FindSlot(buffer, target.SetId, target.SlotId)] =
+                        new AttributeSlot(target.SetId, target.SlotId, group.NewBasis) { Value = group.Result };
                 }
                 foreach (var index in group.Operations) results[index] = group.Status;
             }
@@ -455,19 +487,19 @@ namespace NexusFramework.ECS
             }
         }
 
-        private static bool TryReadAttributeSlot(EntityManager entities, Entity entity, int setId, int slotId, out double value)
+        private static bool TryReadAttributeSlot(EntityManager entities, Entity entity, int setId, int slotId, out double value, bool readBasis)
         {
             value = default;
             if (!entities.Exists(entity) || !entities.HasBuffer<AttributeSlot>(entity)) return false;
             var buffer = entities.GetBuffer<AttributeSlot>(entity, isReadOnly: true);
             var index = FindSlot(buffer, setId, slotId);
             if (index < 0) return false;
-            value = buffer[index].Value;
+            value = readBasis ? buffer[index].Basis : buffer[index].Value;
             return true;
         }
 
         private static bool TryWriteAttributeSlot(EntityManager entities, Entity entity, int setId, int slotId,
-            double value, out bool changed)
+            double basis, double value, out bool changed)
         {
             changed = false;
             if (!IsFinite(value) || !entities.Exists(entity) || !entities.HasBuffer<AttributeSlot>(entity)) return false;
@@ -475,9 +507,10 @@ namespace NexusFramework.ECS
             var index = FindSlot(buffer, setId, slotId);
             if (index < 0) return false;
             var slot = buffer[index];
-            changed = slot.Value != value;
+            changed = slot.Value != value || slot.Basis != basis;
             if (changed)
             {
+                slot.Basis = basis;
                 slot.Value = value;
                 buffer[index] = slot;
             }
@@ -505,7 +538,11 @@ namespace NexusFramework.ECS
         {
             public int SetId;
             public int SlotId;
+            public double Basis;
             public double Value;
+
+            public AttributeSlot(int setId, int slotId, double initial) =>
+                (SetId, SlotId, Basis, Value) = (setId, slotId, initial, initial);
         }
 
         internal sealed class AttributeSetDefinition
@@ -583,13 +620,13 @@ namespace NexusFramework.ECS
         private sealed class AttributeWrite
         {
             internal readonly BoundAttribute Target;
-            internal readonly double Current;
+            internal readonly double Basis;
             internal readonly List<int> Operations = new();
             internal readonly List<CarrierModifier> Modifiers = new();
             internal Status Status = CarrierOperationStatus.Succeeded;
-            internal double Result;
+            internal double NewBasis, Result;
 
-            internal AttributeWrite(BoundAttribute target, double current) => (Target, Current) = (target, current);
+            internal AttributeWrite(BoundAttribute target, double basis) => (Target, Basis) = (target, basis);
         }
 
         #endregion
@@ -637,9 +674,7 @@ namespace NexusFramework.ECS
                     traits.Add(definition.TraitType, new SnapshotTrait(values, dto));
                     if (Runtime.ClosingRequested) return null;
                 }
-            int? level = entities.HasComponent<NexusFramework.GAS.ECS.CAscBasicData>(entity)
-                ? entities.GetComponentData<NexusFramework.GAS.ECS.CAscBasicData>(entity).Level : (int?)null;
-            return new SnapshotRow(entity, root.TypeId, traits, tags.CopyStoredTags(id), level, keyedAttributes,
+            return new SnapshotRow(entity, root.TypeId, traits, tags.CopyStoredTags(id), Runtime.CaptureExtension(entity), keyedAttributes,
                 CaptureReference(entity));
         }
 
@@ -689,6 +724,8 @@ namespace NexusFramework.ECS
 
         internal bool TryGetAttributeValue(int carrierId, AttributeSetDefinition definition, string fieldKey, out double value)
         {
+            if (definition.TraitType != null)
+                return TryGetValue(carrierId, definition.TraitType, fieldKey, out value);
             value = default;
             return fieldKey != null && Runtime.Published.TryGet(carrierId, out var row) &&
                 row.TryGetAttributeValue(definition.Id, fieldKey, out value);

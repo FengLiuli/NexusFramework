@@ -1,3 +1,4 @@
+using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 using NexusFramework;
@@ -52,40 +53,49 @@ namespace NexusFramework.GAS.Services
             BattleSystemSchedule.Install(ExWorld, Time.fixedDeltaTime);
         }
 
+        internal static void ReleaseTagMaps(EntityManager manager)
+        {
+            using var query = manager.CreateEntityQuery(ComponentType.ReadOnly<SingletonGameplayTagMap>());
+            using var entities = query.ToEntityArray(Allocator.Temp);
+            foreach (var entity in entities)
+            {
+                var map = manager.GetComponentData<SingletonGameplayTagMap>(entity).Map;
+                if (map.IsCreated)
+                {
+                    using var values = map.GetValueArray(Allocator.Temp);
+                    foreach (var tag in values)
+                    {
+                        if (tag.Parents.IsCreated) tag.Parents.Dispose();
+                        if (tag.Children.IsCreated) tag.Children.Dispose();
+                    }
+                    map.Dispose();
+                }
+                manager.DestroyEntity(entity);
+            }
+        }
+
         protected override void OnDeinit()
         {
-            if (ExWorld is { IsCreated: true })
+            if (ExWorld is not { IsCreated: true }) return;
+            try
             {
-                // 回收 SingletonGameplayTagMap 的 NativeContainer
-                var q = ExWorld.EntityManager.CreateEntityQuery(
-                    Unity.Entities.ComponentType.ReadOnly<ECS.SingletonGameplayTagMap>());
-                var entities = q.ToEntityArray(Unity.Collections.Allocator.Temp);
-                foreach (var e in entities)
+                // 旧测试宿主的根没有 CarrierRoot。复用显式销毁路径，回收属性和未处理的效果请求。
+                using var timers = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<GlobalTimer>());
+                timers.TryGetSingleton<GlobalTimer>(out var timer);
+                using var query = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<BEAttrSet>());
+                using var roots = query.ToEntityArray(Allocator.Temp);
+                foreach (var root in roots) SDestroyEffects.ReclaimCarrier(EntityManager, root, timer);
+            }
+            finally
+            {
+                try { ReleaseTagMaps(EntityManager); }
+                finally
                 {
-                    if (ExWorld.EntityManager.HasComponent<ECS.SingletonGameplayTagMap>(e))
-                    {
-                        var map = ExWorld.EntityManager.GetComponentData<ECS.SingletonGameplayTagMap>(e);
-                        if (map.Map.IsCreated)
-                        {
-                            // 回收每个 ComGameplayTag 的子 NativeArray
-                            var values = map.Map.GetValueArray(Unity.Collections.Allocator.Temp);
-                            foreach (var v in values)
-                            {
-                                if (v.Parents.IsCreated) v.Parents.Dispose();
-                                if (v.Children.IsCreated) v.Children.Dispose();
-                            }
-                            values.Dispose();
-                            map.Map.Dispose();
-                        }
-                    }
+                    ScriptBehaviourUpdateOrder.RemoveWorldFromCurrentPlayerLoop(ExWorld);
+                    ExWorld.Dispose();
+                    ExWorld = null;
+                    EntityManager = default;
                 }
-                entities.Dispose();
-                q.Dispose();
-
-                ScriptBehaviourUpdateOrder.RemoveWorldFromCurrentPlayerLoop(ExWorld);
-                ExWorld.Dispose();
-                ExWorld = null;
-                EntityManager = default;
             }
         }
     }

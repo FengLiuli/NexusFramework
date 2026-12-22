@@ -15,3 +15,7 @@
 # 这批文件由 Tools/build-luban.bat 生成，其中的 .json/.xml/.sbn 若被 EOL 规范化，
 # 每次重建都会产生永久性的假 diff。
 /Tools/** -text -diff
+
+# Preserve the exact outputs of Atlas and its release manifests.
+*.atlas.json -text
+/Release/**/*.json text eol=lf

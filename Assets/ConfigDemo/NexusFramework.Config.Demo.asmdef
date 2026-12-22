@@ -1,6 +1,14 @@
 {
     "name": "NexusFramework.Config.Demo",
     "rootNamespace": "NexusFramework.Config.Demo",
-    "references": ["NexusFramework", "NexusFramework.Config", "Luban.Runtime"],
+    "references": [
+        "NexusFramework",
+        "NexusFramework.Config",
+        "Luban.Runtime",
+        "NexusFramework.ContentPacks.Sdk",
+        "NexusFramework.ContentPacks",
+        "NexusFramework.Localization",
+        "NexusFramework.LocalizationForConfig"
+    ],
     "autoReferenced": false
 }

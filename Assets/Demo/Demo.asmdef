@@ -5,6 +5,7 @@
         "NexusFramework",
         "NexusFramework.GAS",
         "NexusFramework.ECS",
+        "NexusFramework.GAS.Execution",
         "Luban.Runtime",
         "Unity.Entities",
         "Unity.Collections",

@@ -1,5 +1,6 @@
 {
   "target": "client",
+  "generatePresets": true,
   "codeDir": "Generated",
   "dataDir": "Resources/DataPacks",
   "packs": [

@@ -2,10 +2,9 @@
 
 最后编辑版本：2.0.0
 
-本目录存放从 [Luban](https://github.com/focus-creative-games/luban) 官方源码构建的**自包含**工具链产物，
-用于把配置表的「加表 → 校验 → 查 schema → 生成」链路交给 AI Agent / IDE 完成。
+本目录存放从 [Luban](https://github.com/focus-creative-games/luban) 源码构建的生成器、模板、查询工具和本机可选的 stdio 服务。
 
-产物**提交进仓库**，克隆后即可用，无需 .NET SDK 即可运行（运行需要 .NET 8+ 运行时）。
+团队基线为命令行、模板、示例输入和导出脚本。运行仓库中的 DLL 需要 .NET 8 运行时。本地 MCP 集成单独配置，早期规划的六项项目技能没有随当前 Git 树提供。
 
 ## 目录
 
@@ -13,9 +12,19 @@
 |------|------|------|
 | `Luban/` | 主生成器 | `dotnet Tools/Luban/Luban.dll` |
 | `Luban.Agent/` | Agent CLI（校验 / 查表 / describe） | `dotnet Tools/Luban.Agent/Luban.Agent.dll` |
-| `Luban.Mcp/` | MCP Server（stdio） | 由 `.mcp.json` 自动启动 |
+| `Luban.Mcp/` | 可选的 MCP Server（stdio） | 在客户端按当前检出路径配置 |
 
 版本与来源记录在 [`LUBAN_VERSION.txt`](LUBAN_VERSION.txt)。
+
+## 在独立机器上对照生成结果
+
+在 Windows 工程根目录操作。使用同一输入快照、项目锁中的 Luban 运行时、Python、Git 和 .NET 8 运行时。验证器编译面向 `net10.0` 的临时生成器宿主，因此该步骤还要 .NET 10 SDK。Unity 编辑器另按 `ProjectSettings/ProjectVersion.txt` 选择。
+
+1. 在基准机运行 `python -I Tools/verify-luban.py --cli-only --report TestResults/LubanCompare/base.json`。默认找本地 Unity 缓存中的 Luban 包，也可传解开的包目录作为位置参数。工具在两条临时路径使用相同的实际输入，校验故意损坏的 E4 单元格，生成并核对表类、JSON 和桥接文件。
+2. 在另一台机器用相同版本和工作树输入，取得上一步生成的报告。运行 `python -I Tools/verify-luban.py --cli-only --compare "<基准报告>" --report TestResults/LubanCompare/other.json`。新报告路径须未被占用。对照输入摘要、schema、故障诊断与统一换行后的输出，另列逐字节差异。保留两台机器各自的工具版本和执行记录。去掉 `--cli-only` 可追加本机 stdio 对照。
+3. 编译实际 Unity 桥接时运行 `python -I Tools/verify-emberheart.py --unity "<Unity.exe 路径>"`，等进程自然退出，检查 5 个 EditMode 用例。将打印出的完整隔离工程目录传给 `python -I Tools/verify-emberheart-export.py "<隔离工程目录>" --unity "<Unity.exe 路径>"`。后者会在该副本加观察点、创建自定义好坏输入路径、触发实际菜单与窗口按钮。窗口需要图形设备，不能加 `-nographics`。保留两个阶段的输入摘要、XML、日志、退出码和此前的失败批次。
+
+两条本机目录验证的是迁移路径。报告匹配本身不能证明另一台设备实际运行过，也不能证明团队客户端已配置 MCP。
 
 ## 重建
 
@@ -63,17 +72,7 @@ claude mcp add --scope local luban \
   -- dotnet "<repo>/Tools/Luban.Mcp/Luban.Mcp.dll"
 ```
 
-> **为什么用 `--scope local` 而不是 `--scope project`？**
->
-> 仓库里同时保留了 `.mcp.json`（project 作用域），但 **project 作用域的 server 需要交互式审批**才能启用
-> （`claude mcp get luban` 会显示 `⏸ Pending approval`）。经验证，Claude Code 桌面端**不会弹出该审批窗口**，
-> 且 `~/.claude.json` 里的 `enabledMcpjsonServers` 字段对本版本无效——这条路实际上走不通。
->
-> `--scope local` 绕开这道门，直接写入本机配置，状态立即变为 `✓ Connected`。
-> 代价：**它只存在于你的机器上，不随仓库共享**——其他人克隆后需要自己执行一次上面的命令。
->
-> `.mcp.json` 保留是为了将来桌面端支持审批后可直接切回 project 作用域（共享给团队）。
-> 两者同名时以 `local` 为准。
+上例只影响相应客户端的本机配置。先核对路径和客户端授权，保留已有自定义值。工具链验证不会替你修改客户端配置。
 
 暴露的工具：`list_tables`、`get_schema`、`describe`、`validate`、`generate`、`search_docs`。
 

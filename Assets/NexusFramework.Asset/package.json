@@ -1,0 +1,13 @@
+{
+  "name": "com.nexusframework.asset",
+  "version": "0.1.0-pre.1",
+  "displayName": "NexusFramework Asset",
+  "description": "Shared, typed Unity asset requests with explicit release and replaceable loaders.",
+  "unity": "2022.3",
+  "unityRelease": "0f1",
+  "dependencies": {
+    "com.nexusframework.core": "3.0.0-pre.1"
+  },
+  "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/asset-v0.1.0-pre.1/Assets/NexusFramework.Asset/README.md",
+  "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/asset-v0.1.0-pre.1/Assets/NexusFramework.Asset/CHANGELOG.md"
+}

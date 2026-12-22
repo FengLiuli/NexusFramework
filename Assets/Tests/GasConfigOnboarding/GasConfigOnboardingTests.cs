@@ -7,6 +7,8 @@ using NexusFramework.Config;
 using NexusFramework.DataCarrier;
 using NexusFramework.GAS;
 using NexusFramework.GAS.Config;
+using NexusFramework.GAS.ConfigOnboarding;
+using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Models;
 using NUnit.Framework;
 using UnityEngine;
@@ -16,6 +18,60 @@ namespace NexusFramework.GasConfigOnboarding.Tests
     /// <summary>验证数据包向生产宿主交付角色与属性集时的启动边界。</summary>
     public sealed class GasConfigOnboardingTests
     {
+#if NF_CONFIG_PRESETS
+        [Serializable]
+        public sealed class Capacity : DataTrait
+        {
+            public double Units;
+        }
+
+        [Test]
+        public void SameRowInDistinctTablesDeliversIndependentTypedGameplayObjects()
+        {
+            using var configs = new ConfigHost();
+            configs.Initialize();
+            var builder = new PresetBuilder();
+            const string row = "core:sample.basic";
+            builder.Set(new PresetKey("miners", row), new Capacity { Units = 40 });
+            builder.Set(new PresetKey("tools", row), new Capacity { Units = 80 });
+            using var presets = builder.Build(configs.GetService<ICarrierService>(), MissingPresetPolicy.RejectCatalog);
+            var catalog = new GameplayCatalog(presets);
+            GameplayPreset Project(Capacity value) => new GameplayPreset().With<Capacity>(
+                new Dictionary<string, double> { ["units"] = value.Units });
+            catalog.Map<Capacity>("sample:miner", "miners", Project);
+            catalog.Map<Capacity>("sample:tool", "tools", Project);
+            Assert.IsFalse(catalog.TryGet("sample:unknown", row, out _));
+            Assert.IsFalse(catalog.TryGet("sample:miner", "basic", out _));
+            Assert.IsFalse(catalog.TryGet("sample:miner", "core:sample.missing", out _));
+            using var gas = new GasHost();
+            gas.Initialize();
+            var carriers = gas.GetService<ICarrierService>();
+            Assert.Positive(carriers.RegisterType("sample:miner"));
+            Assert.Positive(carriers.RegisterType("sample:tool"));
+            Assert.IsTrue(gas.RegisterGameplayTrait(75, new[] { new BattleAttributeDefinition("units", 1, 0) },
+                fields => new Capacity { Units = fields["units"] }));
+            Assert.IsTrue(gas.TryBeginFrame());
+            var miner = gas.RequestCreateFromPreset(catalog, "sample:miner", row);
+            var tool = gas.RequestCreateFromPreset(catalog, "sample:tool", row);
+            Assert.AreEqual(CarrierBatchState.Queued, miner.State);
+            Assert.AreEqual(CarrierBatchState.Queued, tool.State);
+            presets.Dispose();
+            Assert.IsFalse(catalog.TryGet("sample:miner", row, out _));
+            gas.EndFrame(0f);
+            Assert.IsTrue(gas.TryBeginFrame());
+            Assert.AreEqual(2, carriers.TotalCarrierCount);
+            Assert.AreEqual(40, carriers.GetTrait<Capacity>(miner.Receipt.Results[0].CarrierId).Units);
+            Assert.AreEqual(80, carriers.GetTrait<Capacity>(tool.Receipt.Results[0].CarrierId).Units);
+        }
+#else
+        [Test]
+        public void LegacyConfigExposesTableBridgeWithoutGameplayCatalog()
+        {
+            var bridge = typeof(GasTableConfiguration).Assembly;
+            Assert.IsNull(bridge.GetType("NexusFramework.GAS.ConfigOnboarding.GameplayCatalog"));
+        }
+#endif
+
         private const string AscTable = "tbgasonboardingascs";
         private const string SetTable = "tbgasonboardingattrsets";
         private const string SetColumn = "attribute_set_id";

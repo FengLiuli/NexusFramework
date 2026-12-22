@@ -1,14 +1,19 @@
 {
   "name": "com.nexusframework.core",
-  "version": "2.2.0",
+  "version": "3.0.0-pre.1",
   "displayName": "NexusFramework Core",
   "description": "Modular MVCS+CQRS game framework core for Unity.",
   "unity": "2022.3",
   "unityRelease": "0f1",
-  "keywords": ["framework", "architecture", "mvcs", "cqrs"],
+  "keywords": [
+    "framework",
+    "architecture",
+    "mvcs",
+    "cqrs"
+  ],
   "dependencies": {
     "com.unity.modules.jsonserialize": "1.0.0"
   },
-  "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/main/Assets/NexusFramework/README.md",
-  "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/main/Assets/NexusFramework/CHANGELOG.md"
+  "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/core-v3.0.0-pre.1/Assets/NexusFramework/README.md",
+  "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/core-v3.0.0-pre.1/Assets/NexusFramework/CHANGELOG.md"
 }

@@ -1069,6 +1069,47 @@ namespace NexusFramework.GAS.Tests.Runtime
         private static void RegisterDispel(ConfigModel config, int code, ConfRemoveEffectWithTags filter) =>
             config.RegisterEffect(code, new GameplayEffectComponentConfig[] { filter });
 
+        // 复用生产时间轴配置。建宿主、创建角色与结果断言不计入战斗耗时。
+        public static double MeasureTimelineWave(System.Action interleave,
+            System.Action<double, double> recordFrame = null)
+        {
+            using var host = new Host(30f, useTimeline: true, useCooldown: true);
+            var actors = new int[32];
+            actors[0] = CreateActor(host);
+            for (var i = 1; i < actors.Length; i++) actors[i] = SpawnActor(host);
+            var activated = 0;
+            host.RegisterEvent<GASAbilityActivatedEvent>(e => { if (e.Success) activated++; });
+            var requests = new CarrierBatchResult[actors.Length];
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (var i = 0; i < actors.Length; i++) requests[i] = host.RequestActivateAbility(actors[i], FirstAbility);
+            for (var frame = 0; frame <= TaskFrame; frame++)
+            {
+                host.EndFrame(FixedStep);
+                if (!host.TryBeginFrame()) Assert.Fail("Battle frame rejected.");
+                timer.Stop();
+                long endLogic = System.Diagnostics.Stopwatch.GetTimestamp();
+                interleave?.Invoke();
+                long endFrame = System.Diagnostics.Stopwatch.GetTimestamp();
+                const double milliseconds = 1000.0;
+                recordFrame?.Invoke((endLogic - start) * milliseconds / System.Diagnostics.Stopwatch.Frequency,
+                    (endFrame - start) * milliseconds / System.Diagnostics.Stopwatch.Frequency);
+                start = System.Diagnostics.Stopwatch.GetTimestamp();
+                timer.Start();
+            }
+            timer.Stop();
+            Assert.That(activated, Is.EqualTo(actors.Length));
+            for (var i = 0; i < actors.Length; i++)
+            {
+                var actor = actors[i];
+                AssertSucceeded(RequireQueued(requests[i]), actor);
+                Assert.That(ReadAttribute(host, actor, Mana), Is.EqualTo(30f - Cost));
+                Assert.That(ReadAttribute(host, actor, Health), Is.EqualTo(InitialHealth - Damage));
+                Assert.That(host.GetService<ITagService>().HasExactTag(actor, CooldownTag), Is.True);
+            }
+            return timer.Elapsed.TotalMilliseconds;
+        }
+
         private static int CreateActor(Host host)
         {
             host.Initialize();

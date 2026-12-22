@@ -1,9 +1,14 @@
 {
     "name": "NexusFramework.GasConfigOnboarding.Tests",
-    "references": ["NexusFramework", "NexusFramework.Config", "NexusFramework.ECS", "NexusFramework.GAS", "Luban.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["NexusFramework", "NexusFramework.Config", "NexusFramework.ECS", "NexusFramework.GAS.Execution", "NexusFramework.GAS", "NexusFramework.GAS.Config", "Luban.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll"],
     "autoReferenced": false,
-    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"],
+    "versionDefines": [{
+        "name": "com.nexusframework.config",
+        "expression": "0.2.0-pre.1",
+        "define": "NF_CONFIG_PRESETS"
+    }]
 }

@@ -1,0 +1,8 @@
+{
+    "name": "NexusFramework.Asset",
+    "rootNamespace": "NexusFramework.Asset",
+    "references": [
+        "NexusFramework"
+    ],
+    "autoReferenced": false
+}

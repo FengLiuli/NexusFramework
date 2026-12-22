@@ -36,6 +36,12 @@ namespace NexusFrameworkValidation
         private static readonly Regex AsmdefNameRegex =
             new Regex("\"name\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Compiled);
 
+        // 固定的第三方 UPM 程序集不在 Assets 扫描范围内；仍须检查引用方声明对应包依赖。
+        private static readonly Dictionary<string, string> ExternalAssemblyOwners = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "Luban.Runtime", "com.code-philosophy.luban" }
+        };
+
         private sealed class PackageInfo
         {
             public string Dir;
@@ -166,6 +172,38 @@ namespace NexusFrameworkValidation
             }
         }
 
+        [Serializable]
+        private sealed class VersionDefine
+        {
+            public string name = null;
+            public string define = null;
+        }
+
+        [Serializable]
+        private sealed class AssemblyConditions
+        {
+            public string[] defineConstraints = null;
+            public VersionDefine[] versionDefines = null;
+        }
+
+        // Only a mandatory positive constraint produced by this owner can guard an optional
+        // reference. A negation, disjunction or a symbol from another package is insufficient.
+        private static bool RequiresPackageSymbol(string json, string owner)
+        {
+            var conditions = JsonUtility.FromJson<AssemblyConditions>(json);
+            if (conditions?.defineConstraints == null || conditions.versionDefines == null) return false;
+            foreach (var version in conditions.versionDefines)
+            {
+                if (version == null || version.name != owner || string.IsNullOrEmpty(version.define) ||
+                    !Regex.IsMatch(version.define, @"^[A-Za-z_][A-Za-z0-9_]*$")) continue;
+                if (Array.IndexOf(conditions.defineConstraints, version.define) < 0) continue;
+                if (!Array.Exists(conditions.versionDefines, other =>
+                        other != null && other.define == version.define && other.name != owner)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>外部引用须声明直接依赖，或者仅在对应包存在时才编译整个适配程序集。</summary>
         private static void ValidateAsmdefs(PackageInfo package, List<PackageInfo> packages,
             List<string> errors)
         {
@@ -218,21 +256,21 @@ namespace NexusFrameworkValidation
                         reference.StartsWith("UnityEngine", StringComparison.Ordinal))
                         continue;
 
-                    if (asmdefNames.ContainsKey(reference))
+                    var isInAssets = asmdefNames.ContainsKey(reference);
+                    if (asmdefOwner.TryGetValue(reference, out var owner) ||
+                        (!isInAssets && ExternalAssemblyOwners.TryGetValue(reference, out owner)))
                     {
-                        if (asmdefOwner.TryGetValue(reference, out var owner))
-                        {
-                            if (owner == package.Name || dependencies.ContainsKey(owner))
-                                continue;
+                        if (owner == package.Name || dependencies.ContainsKey(owner) ||
+                            RequiresPackageSymbol(json, owner))
+                            continue;
 
-                            errors.Add(RelativePath(file) + ": 引用了未声明的包外程序集 " + reference +
-                                       "（所属包 " + owner + "）。");
-                        }
-                        else
-                        {
-                            errors.Add(RelativePath(file) + ": 引用了包外程序集 " + reference +
-                                       "（不属于任何 Nexus 包）。");
-                        }
+                        errors.Add(RelativePath(file) + ": 引用了未声明的包外程序集 " + reference +
+                                   "（所属包 " + owner + "）。");
+                    }
+                    else if (isInAssets)
+                    {
+                        errors.Add(RelativePath(file) + ": 引用了包外程序集 " + reference +
+                                   "（不属于任何 Nexus 包）。");
                     }
                     else
                     {

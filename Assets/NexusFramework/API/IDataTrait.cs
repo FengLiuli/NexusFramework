@@ -2,9 +2,31 @@ using System.Collections.Generic;
 
 namespace NexusFramework.DataCarrier
 {
-    /// <summary>
-    ///     数据特征接口 - ECS中的Component概念
-    /// </summary>
+    /// <summary>读副本保留双值，挂载时仅以基础值初始化。</summary>
+    [System.Serializable]
+    public struct NumericData
+    {
+        [UnityEngine.SerializeField] private double baseValue;
+        [UnityEngine.SerializeField] private double currentValue;
+
+        public double BaseValue => baseValue;
+        public double CurrentValue => currentValue;
+
+        public NumericData(double initial) : this(initial, initial) { }
+        internal NumericData(double basis, double current) => (baseValue, currentValue) = (basis, current);
+    }
+
+    /// <summary>每次完整聚合后的字段边界，不对中间修改项钳制。</summary>
+    [System.AttributeUsage(System.AttributeTargets.Field)]
+    public sealed class NumericRangeAttribute : System.Attribute
+    {
+        public double Minimum { get; }
+        public double Maximum { get; }
+
+        public NumericRangeAttribute(double minimum, double maximum) => (Minimum, Maximum) = (minimum, maximum);
+    }
+
+    /// <summary>单值 Trait 适配，只支持一次性修改。</summary>
     public interface ICarrierNumericTrait
     {
         bool TryGetValue(string key, out double value);

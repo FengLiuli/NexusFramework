@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace NexusFramework.DataCarrier
 {
-    public sealed class BaseCarrierService : AbstractService, ICarrierService, IIdDomainConsumer, IComponentDependencies, ICarrierBatchCapabilities
+    public sealed partial class BaseCarrierService : AbstractService, ICarrierService, IIdDomainConsumer, IComponentDependencies, ICarrierBatchCapabilities, ICarrierNumerics
     {
         #region 装配与生命周期
 
@@ -86,6 +86,9 @@ namespace NexusFramework.DataCarrier
             lock (lockObject)
             {
                 disposed = true;
+                contributions.Clear();
+                dependents.Clear();
+                traitLayouts.Clear();
                 if (model == null) return;
                 foreach (var partition in partitions.Values)
                     foreach (var traits in partition.TraitsByCarrier.Values)
@@ -280,7 +283,8 @@ namespace NexusFramework.DataCarrier
             string domain;
             lock (lockObject)
             {
-                if (model == null || !routes.Remove(carrierId, out var partition)) return false;
+                if (model == null || !routes.TryGetValue(carrierId, out var partition) || !DetachNumbers(carrierId)) return false;
+                routes.Remove(carrierId);
                 domain = partition.Domain;
                 var traits = partition.TraitsByCarrier[carrierId];
                 partition.TraitsByCarrier.Remove(carrierId);
@@ -389,10 +393,10 @@ namespace NexusFramework.DataCarrier
             }
         }
 
-        private static bool AttachTrait(BaseCarrierModel.TypePartition partition, int carrierId,
+        private bool AttachTrait(BaseCarrierModel.TypePartition partition, int carrierId,
             Dictionary<Type, IDataTrait> traits, Type traitType, IDataTrait trait)
         {
-            if (!traits.TryAdd(traitType, trait)) return false;
+            if (!InitializeNumbers(trait) || !traits.TryAdd(traitType, trait)) return false;
             partition.IndexTrait(carrierId, traitType);
             return true;
         }
@@ -401,6 +405,11 @@ namespace NexusFramework.DataCarrier
         {
             lock (lockObject)
             {
+                if (TryGetNumeric(new CarrierField(carrierId, traitType, valueKey), out var number))
+                {
+                    value = number.CurrentValue;
+                    return true;
+                }
                 value = default;
                 return GetNumericTrait(carrierId, traitType)?.TryGetValue(valueKey, out value) == true;
             }
@@ -416,6 +425,24 @@ namespace NexusFramework.DataCarrier
         {
             lock (lockObject)
             {
+                var field = new CarrierField(carrierId, traitType, valueKey);
+                if (Resolve(field, out var owner, out var slot))
+                {
+                    // 读取外部列表可能重入摘挂；不能把旧请求交给复用同一地址的新 Trait。
+                    var frozen = CarrierOperation.Freeze(modifiers);
+                    if (!Resolve(field, out var currentOwner, out _) || !ReferenceEquals(owner, currentOwner)) return false;
+                    var original = slot.Read(owner);
+                    if (!mmc.TryEvaluate(original.BaseValue, frozen, out var updated) || !double.IsFinite(updated) ||
+                        !Resolve(field, out currentOwner, out _) || !ReferenceEquals(owner, currentOwner) ||
+                        slot.Read(owner).BaseValue != original.BaseValue) return false;
+                    var basis = slot.Clamp(updated);
+                    if (contributions.Count == 0)
+                    {
+                        slot.Write(owner, new NumericData(basis));
+                        return true;
+                    }
+                    return Settle(contributions, new HashSet<CarrierField> { field }, field, basis);
+                }
                 var trait = GetNumericTrait(carrierId, traitType);
                 return trait != null && trait.TryGetValue(valueKey, out var current)
                     && mmc.TryEvaluate(current, modifiers, out var result) && trait.TrySetValue(valueKey, result);
@@ -446,6 +473,7 @@ namespace NexusFramework.DataCarrier
             {
                 var traitType = typeof(T);
                 if (!TryGetCarrierTraitsUnsafe(carrierId, out var traits, out var partition) ||
+                    !traits.ContainsKey(traitType) || !DetachNumbers(carrierId, traitType) ||
                     !traits.Remove(traitType, out var trait)) return false;
 
                 partition.UnindexTrait(carrierId, traitType);
@@ -717,7 +745,11 @@ namespace NexusFramework.DataCarrier
 
                         if (!IsRestoreTarget(carrierId, restoredTraits)) return 0;
                         // 读档：按 key 重建运行时 id，写回 Trait 字段。
-                        if (trait is IIdRefTrait idRefTrait && traitData.idRefs is { Length: > 0 })
+                        if (trait is not IIdRefTrait)
+                        {
+                            RestoreIdFields(trait, traitData.idRefs);
+                        }
+                        else if (trait is IIdRefTrait idRefTrait && traitData.idRefs is { Length: > 0 })
                         {
                             var refs = ResolveSerializedRefs(traitData.idRefs);
                             if (!IsRestoreTarget(carrierId, restoredTraits)) return 0;
@@ -764,7 +796,8 @@ namespace NexusFramework.DataCarrier
                 typeName = trait.TraitTypeName,
                 assemblyQualifiedName = trait.GetType().AssemblyQualifiedName
             };
-            if (trait is not IIdRefTrait)
+            var fields = Layout(trait.GetType()).References;
+            if (trait is not IIdRefTrait && fields.Length == 0)
             {
                 data.data = trait.ToJson();
                 return data;
@@ -773,9 +806,16 @@ namespace NexusFramework.DataCarrier
             var copy = CopyTrait(trait);
             try
             {
-                var refs = new List<IdRef>();
-                ((IIdRefTrait)copy).CaptureIdRefs(refs);
-                data.idRefs = BuildSerializedRefs(refs);
+                if (copy is IIdRefTrait manual)
+                {
+                    var refs = new List<IdRef>();
+                    manual.CaptureIdRefs(refs);
+                    data.idRefs = BuildSerializedRefs(refs);
+                }
+                else
+                {
+                    data.idRefs = CaptureIdFields(copy, fields);
+                }
                 data.data = copy.ToJson();
                 return data;
             }

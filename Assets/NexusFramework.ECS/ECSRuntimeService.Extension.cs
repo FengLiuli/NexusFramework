@@ -27,9 +27,25 @@ namespace NexusFramework.ECS
         void Shutdown();
     }
 
+    /// <summary>扩展可提供随载体一起发布的不可变数据。不得保留可写的 World 引用。</summary>
+    internal interface ICarrierSnapshotExtension
+    {
+        object Capture(Entity root);
+    }
+
+    /// <summary>提供当前字段正在生效的额外来源。值的结算与写入仍由公共数值槽负责。</summary>
+    internal interface ICarrierModifierSource
+    {
+        void Collect(ECSCarrierService.BoundAttribute field, List<CarrierModifier> modifiers,
+            out double? min, out double? max);
+    }
+
     public sealed partial class ECSRuntimeService
     {
         private ICarrierWorldExtension mExtension;
+
+        internal object CaptureExtension(Entity root) => (mExtension as ICarrierSnapshotExtension)?.Capture(root);
+        internal ICarrierModifierSource ModifierSource => mExtension as ICarrierModifierSource;
 
         internal void AttachExtension(ICarrierWorldExtension extension)
         {

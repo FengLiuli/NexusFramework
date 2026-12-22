@@ -44,6 +44,7 @@ namespace NexusFramework.ECS
             if (!CanAccess || mCopying || IsLifecycleTransitioning || Architecture.State != ArchitectureState.Initialized ||
                 mStage is not (FrameStage.Dormant or FrameStage.Between)) return false;
 
+            FreezeSystems();
             if (mCandidate != null) RunNotification(PublishCandidate);
 
             if (mStage is FrameStage.Closed or FrameStage.Faulted || ClosingRequested ||
@@ -95,6 +96,7 @@ namespace NexusFramework.ECS
                 {
                     var dirty = Execute(mSealed);
                     if (!ClosingRequested) mExtension?.Advance(elapsedSeconds, dirty);
+                    if (!ClosingRequested) RunSystems(elapsedSeconds, dirty);
                     if (!ClosingRequested) RuntimeProjection(frame, dirty);
                     mStage = FrameStage.Between;
                 }

@@ -1,5 +1,6 @@
 using NexusFramework;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using NexusFramework.DataCarrier;
 using NexusFramework.GAS.ECS;
 using NexusFramework.GAS.Models;
@@ -36,6 +37,21 @@ namespace NexusFramework.GAS.Tests.ECS
         {
             _arch?.Dispose();
             _arch = null;
+        }
+
+        [Test]
+        public void ReplacingTagMapReleasesPreviousHierarchy()
+        {
+            var children = NativeArrayUnsafeUtility.GetAtomicSafetyHandle(_tagMap.Map[0].Children);
+            var parents = NativeArrayUnsafeUtility.GetAtomicSafetyHandle(_tagMap.Map[10].Parents);
+            AtomicSafetyHandle.CheckExistsAndThrow(children);
+            AtomicSafetyHandle.CheckExistsAndThrow(parents);
+
+            _tagMap = SetupTagMap();
+
+            Assert.Throws<System.ObjectDisposedException>(() => AtomicSafetyHandle.CheckExistsAndThrow(children));
+            Assert.Throws<System.ObjectDisposedException>(() => AtomicSafetyHandle.CheckExistsAndThrow(parents));
+            Assert.That(_tagMap.Map[0].Children[0], Is.EqualTo(10));
         }
 
         // ── 需求标签检查 ────────────────────────────
@@ -205,12 +221,7 @@ namespace NexusFramework.GAS.Tests.ECS
         /// <summary>创建 SingletonGameplayTagMap 并填充测试标签层级</summary>
         private SingletonGameplayTagMap SetupTagMap()
         {
-            // 销毁已有的 SingletonGameplayTagMap 实体（如有）
-            var existingQuery = _em.CreateEntityQuery(ComponentType.ReadOnly<SingletonGameplayTagMap>());
-            var existing = existingQuery.ToEntityArray(Allocator.Temp);
-            foreach (var e in existing) _em.DestroyEntity(e);
-            existing.Dispose();
-            existingQuery.Dispose();
+            WorldService.ReleaseTagMaps(_em);
 
             var entity = _em.CreateEntity();
             _em.AddComponent<SingletonGameplayTagMap>(entity);

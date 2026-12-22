@@ -10,8 +10,8 @@ using UnityEngine;
 
 namespace NexusFramework.GAS
 {
-    /// <summary>装配当前 GAS 宿主，将配置解析为提交给 ECS/Battle 的战斗请求。</summary>
-    public abstract class GASArchitecture : Architecture
+    /// <summary>装配 GAS 宿主，将预设解析为提交给执行适配层的请求。</summary>
+    public abstract partial class GASArchitecture : Architecture
     {
         private readonly Dictionary<int, BattleAttributeSet> _configuredAttributeSets = new();
         private readonly CueService _cueService = new();
@@ -80,6 +80,17 @@ namespace NexusFramework.GAS
 
         public CarrierBatchResult RequestGrantAbility(int carrierId, int abilityCode) =>
             Battle.GrantAbility(carrierId, abilityCode, GetModel<ConfigModel>().GetAbilityConfig(abilityCode));
+
+        /// <summary>取得本次授予的身份。仅在授予回执成功后使用，跨宿主或已撤销的授予不会命中其他副本。</summary>
+        public CarrierBatchResult RequestGrantAbility(int carrierId, int abilityCode, out AbilityGrant grant) =>
+            Battle.GrantAbility(carrierId, abilityCode, GetModel<ConfigModel>().GetAbilityConfig(abilityCode), out grant);
+        public CarrierBatchResult RequestActivateAbility(AbilityGrant grant, XParam parameter = null) =>
+            Battle.ActivateAbility(grant, parameter);
+        public CarrierBatchResult RequestEndAbility(AbilityGrant grant) => Battle.EndAbility(grant);
+        public CarrierBatchResult RequestCancelAbility(AbilityGrant grant) => Battle.CancelAbility(grant);
+        public CarrierBatchResult RequestRemoveAbility(AbilityGrant grant) => Battle.RemoveAbility(grant);
+        public CarrierBatchResult RequestRemoveAllAbilities(int carrierId, int abilityCode) =>
+            Battle.RemoveAllAbilities(carrierId, abilityCode);
 
         public CarrierBatchResult RequestActivateAbility(int carrierId, int abilityCode, XParam parameter = null) =>
             Battle.ActivateAbility(carrierId, abilityCode, parameter);

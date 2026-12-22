@@ -32,7 +32,7 @@ namespace NexusFramework.ECS
                     var buffer = entities.GetBuffer<AttributeSlot>(target.Entity);
                     var index = FindSlot(buffer, target.SetId, target.SlotId);
                     if (index < 0) return false;
-                    slot = new AtomicSlot(buffer, index);
+                    slot = new AtomicSlot(target, buffer, index);
                     groups.Add(key, slot);
                     writes.Add(slot);
                 }
@@ -44,8 +44,10 @@ namespace NexusFramework.ECS
             foreach (var slot in writes)
             {
                 if (Runtime.ClosingRequested ||
-                    !mmc.TryEvaluate(slot.OldValue.Value, slot.Modifiers, out var value) || !IsFinite(value)) return false;
+                    !mmc.TryEvaluate(slot.OldValue.Basis, slot.Modifiers, out var basis) ||
+                    !EvaluateCurrent(slot.Target, basis, out var value)) return false;
                 slot.NewValue = slot.OldValue;
+                slot.NewValue.Basis = basis;
                 slot.NewValue.Value = value;
             }
 
@@ -94,12 +96,14 @@ namespace NexusFramework.ECS
         {
             private readonly DynamicBuffer<AttributeSlot> mBuffer;
             private readonly int mIndex;
+            internal readonly BoundAttribute Target;
             internal readonly AttributeSlot OldValue;
             internal readonly List<CarrierModifier> Modifiers = new();
             internal AttributeSlot NewValue;
 
-            internal AtomicSlot(DynamicBuffer<AttributeSlot> buffer, int index)
+            internal AtomicSlot(BoundAttribute target, DynamicBuffer<AttributeSlot> buffer, int index)
             {
+                Target = target;
                 mBuffer = buffer;
                 mIndex = index;
                 OldValue = buffer[index];

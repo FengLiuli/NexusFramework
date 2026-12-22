@@ -1,0 +1,5 @@
+{
+    "name": "NexusFramework.Inventory",
+    "rootNamespace": "NexusFramework.Inventory",
+    "references": ["NexusFramework", "NexusFramework.Config"]
+}

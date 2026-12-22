@@ -1,6 +1,6 @@
 {
     "name": "NexusFramework.GasConfigOfficial.Tests",
-    "references": ["NexusFramework", "NexusFramework.Config", "NexusFramework.ECS", "NexusFramework.GAS", "NexusFramework.GAS.Config", "NexusFramework.GAS.Editor", "Luban.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["NexusFramework", "NexusFramework.Config", "NexusFramework.ECS", "NexusFramework.GAS.Execution", "NexusFramework.GAS", "NexusFramework.GAS.Config", "NexusFramework.GAS.Editor", "Luban.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll"],

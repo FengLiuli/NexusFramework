@@ -1,11 +1,13 @@
 {
   "name": "com.nexusframework.config",
-  "version": "0.1.0-pre.1",
+  "version": "0.2.0-pre.1",
   "displayName": "NexusFramework Config",
   "description": "Luban table registration and data pack merging for NexusFramework Core.",
   "unity": "2022.3",
   "dependencies": {
-    "com.nexusframework.core": "2.2.0",
+    "com.nexusframework.core": "3.0.0-pre.1",
     "com.code-philosophy.luban": "1.2.0"
-  }
+  },
+  "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/config-v0.2.0-pre.1/Assets/NexusFramework.Config/README.md",
+  "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/config-v0.2.0-pre.1/Assets/NexusFramework.Config/CHANGELOG.md"
 }

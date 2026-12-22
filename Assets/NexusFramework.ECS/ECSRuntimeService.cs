@@ -174,6 +174,8 @@ namespace NexusFramework.ECS
             mOwner = null;
             mLegacyLifecycle = null;
             mRetiredIds.Clear();
+            mRegisteredSystems.Clear();
+            mSystemOrder = null;
             mPublished = CarrierSnapshot.Empty;
             try { ShutdownExtension(); }
             finally

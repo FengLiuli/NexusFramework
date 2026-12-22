@@ -1,0 +1,4 @@
+{
+    "name": "NexusFramework.Inventory.Demo",
+    "references": ["NexusFramework", "NexusFramework.Config", "NexusFramework.Inventory", "Luban.Runtime", "NexusFramework.GAS", "NexusFramework.ECS", "NexusFramework.GAS.Execution"]
+}
