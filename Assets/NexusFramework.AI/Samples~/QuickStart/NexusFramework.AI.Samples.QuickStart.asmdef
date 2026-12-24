@@ -1,0 +1,11 @@
+{
+    "name": "NexusFramework.AI.Samples.QuickStart",
+    "references": [
+        "NexusFramework",
+        "NexusFramework.ECS",
+        "NexusFramework.AI",
+        "Unity.Entities",
+        "Unity.Collections"
+    ],
+    "autoReferenced": true
+}

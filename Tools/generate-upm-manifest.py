@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'com.nexusframework.'
+# release-upm.py and stage-upm-preview.py use this exact All release set.
 FOLDERS = {
     'core': 'NexusFramework',
     'ecs': 'NexusFramework.ECS',
@@ -17,6 +18,7 @@ FOLDERS = {
     'inventory': 'NexusFramework.Inventory',
     'all': 'NexusFramework.All',
 }
+LOCAL_FOLDERS = {**FOLDERS, 'ai': 'NexusFramework.AI'}
 LUBAN = 'com.code-philosophy.luban'
 LUBAN_URL = 'https://github.com/focus-creative-games/luban_unity.git#061314200e2f03307c4d90b448e1de7b85431905'
 
@@ -38,7 +40,10 @@ def read_package(folder, name):
 
 
 def generate(packages, inventory, luban):
-    folders = {PREFIX + key: ROOT / 'Assets' / folder for key, folder in FOLDERS.items()}
+    # Standalone packages are opt-in, including when generating a combined fragment.
+    packages = tuple(packages)
+    folders = {PREFIX + key: ROOT / 'Assets' / folder for key, folder in LOCAL_FOLDERS.items()
+               if key in FOLDERS or key in packages}
     if inventory:
         folders[PREFIX + 'inventory'] = inventory
     if luban:
@@ -79,7 +84,7 @@ def generate(packages, inventory, luban):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('packages', nargs='+', choices=FOLDERS, help='One or more local package roots')
+    parser.add_argument('packages', nargs='+', choices=LOCAL_FOLDERS, help='One or more local package roots')
     parser.add_argument('--inventory', type=Path, help='Inventory package directory containing package.json')
     parser.add_argument('--luban', type=Path, help='Local Luban Unity package instead of pinned Git')
     args = parser.parse_args()

@@ -1,0 +1,22 @@
+{
+  "name": "com.nexusframework.ai",
+  "version": "0.1.0-pre.1",
+  "displayName": "NexusFramework AI",
+  "description": "Per-agent memory, budgeted decisions and intent feedback on NexusFramework ECS carriers.",
+  "unity": "2022.3",
+  "dependencies": {
+    "com.nexusframework.core": "3.0.0-pre.2",
+    "com.nexusframework.ecs": "0.3.0-pre.2",
+    "com.unity.entities": "1.3.15",
+    "com.unity.collections": "2.5.7"
+  },
+  "documentationUrl": "https://github.com/FengLiuli/NexusFramework/blob/ai-v0.1.0-pre.1/Assets/NexusFramework.AI/README.md",
+  "changelogUrl": "https://github.com/FengLiuli/NexusFramework/blob/ai-v0.1.0-pre.1/Assets/NexusFramework.AI/CHANGELOG.md",
+  "samples": [
+    {
+      "displayName": "Quick Start",
+      "description": "Run a standalone host from carrier creation through a decision, external feedback and cleanup.",
+      "path": "Samples~/QuickStart"
+    }
+  ]
+}

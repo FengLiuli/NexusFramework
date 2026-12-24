@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0-pre.2]
+
+- 增加 `ECSCarrierService.RegisterBufferTrait` 和 `ECSSystemFrame` 的 `GetBufferCarrierIds`、`TryReadBuffer`、`TryWriteBuffer`。载体显式挂载缓冲，回调内读写副本，外部在下一次成功开帧读取投影。
+- 配套 Core `3.0.0-pre.2`，更新随包知识和[接入说明](README.md)。回退到旧版前先撤下依赖缓冲接口的调用。
+
 ## [0.3.0-pre.1]
 
 随 UPM 包交付对应版本的 Atlas 用法知识，入口见 `Documentation~/index.md`。

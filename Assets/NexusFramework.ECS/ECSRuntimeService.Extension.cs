@@ -52,6 +52,8 @@ namespace NexusFramework.ECS
             if (extension == null) throw new ArgumentNullException(nameof(extension));
             if (!CanMutate || Architecture.State != ArchitectureState.Initializing || mStage != FrameStage.Dormant || mExtension != null)
                 throw new InvalidOperationException("A world extension must be attached before the first frame.");
+            if (Carriers.HasBufferElementFrom(extension.GetType().Assembly))
+                throw new InvalidOperationException("A buffer from the world extension's assembly is already registered as a Carrier Trait.");
 
             mExtension = extension;
             try { extension.Initialize(mWorld); }

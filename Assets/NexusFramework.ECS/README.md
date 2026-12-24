@@ -1,18 +1,22 @@
 # NexusFramework ECS
 
-**0.3.0-pre.1** · [Git 安装依赖](https://github.com/FengLiuli/NexusFramework/blob/ecs-v0.3.0-pre.1/Release/upm/ecs.json) · [Atlas 用法知识](Documentation~/index.md)
+**0.3.0-pre.2** · [Git 安装依赖](https://github.com/FengLiuli/NexusFramework/blob/ecs-v0.3.0-pre.2/Release/ai-v0.1.0-pre.1/upm/ecs.json) · [用法与知识](Documentation~/index.md) · [变更记录](CHANGELOG.md)
 
-整合分支已将战斗执行适配层移至 GAS 包。单独安装 ECS 可使用载体、来源贡献、项目 System 和快照。已有代码如直接使用战斗类型，需安装配套 GAS 包并在调用方引用 `NexusFramework.GAS.Execution`。旧版包的安装说明不包含这次变更。
+ECS 提供载体、来源贡献、项目 System、帧级批次写入、逐项回执和快照读取。本版支持项目登记自定义缓冲 Trait。可与 Core 单独使用，AI 是该接口的一个使用方。
 
-NexusFramework ECS 为 Carrier 提供帧级批次写入、逐项回执和快照读取。它是开发中的预览包，需与 Core `3.0.0-pre.1` 配套。使用 GAS 时由 `GASArchitecture` 装配 ECS，不要重复装配或推进。
+## 安装与验证
 
-ECS 0.3.0-pre.1 可独立于 GAS 安装。使用战斗能力时增加 GAS 3.0.0-pre.1。
+面向 Unity 2022.3。先保存 `Packages/manifest.json` 和 `Packages/packages-lock.json`。使用已发布标签时，将 `Release/ai-v0.1.0-pre.1/upm/ecs.json` 的两项依赖一起合入 `dependencies`。本地源码可用 `python -I Tools/generate-upm-manifest.py ecs` 生成等价的本地片段。需要 AI 时改用同目录的 `ai.json` 或生成器的 `ai` 选项。
 
-参见[当前快照指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G005-ecs-snapshot.md)、[安装指南](https://github.com/FengLiuli/NexusFramework/blob/main/docs/guides/G001-install-and-release.md)和[变更日志](./CHANGELOG.md)。
+核对锁文件中的来源和修订，以及实际解析出的 Core `3.0.0-pre.2` 和 ECS `0.3.0-pre.2`。项目程序集引用 `NexusFramework`、`NexusFramework.ECS` 和 `Unity.Entities`。按下文登记并挂载缓冲，写入一行后，后序 System 应能在同批读到这一行，外部 `GetTrait` 要等下一次成功开帧。
+
+## 更新与回退
+
+从 `0.3.0-pre.1` 升级时同时更新 Core。原有数值 Trait 继续走原路径，项目可按需新增缓冲。旧 All 与 GAS 的版本和依赖保持原样，战斗执行层由 GAS 提供。本次三包组合无需 GAS。回退前先移除依赖缓冲接口的 AI 与项目调用，再恢复原清单、锁文件和本地源码，重开工程核对依赖并重建宿主。
 
 ## 在独立架构中注册项目系统
 
-当前工作树提供 `ECSRuntimeService.RegisterSystem<T>`。为自己的 `SystemBase` 标记
+通过 `ECSRuntimeService.RegisterSystem<T>` 登记项目系统。为自己的 `SystemBase` 标记
 `[DisableAutoCreation]`，在第一次 `TryBeginFrame` 前向本架构登记。通过 `after` 指定前置系统类型。
 同一类型只能登记一次。缺少依赖或依赖成环时，第一次开帧会拒绝启动。成功开帧后顺序固定。
 
@@ -36,6 +40,53 @@ runtime.RegisterSystem<MoveSystem>(
 旧快照仍可读不代表内部操作已经回滚。
 
 可运行示例见仓库 `Assets/Tests/ECSExternalHost/RegisteredSystemTests.cs`。
+
+## 为载体登记项目缓冲
+
+项目程序集引用 `NexusFramework`、`NexusFramework.ECS` 和 `Unity.Entities`。在本架构创建 World 后、
+第一次成功开帧前，由所属线程调用 `ECSCarrierService.RegisterBufferTrait`。例如，项目可为每个观察者保存一组距离结果。
+
+```csharp
+using System;
+using System.Linq;
+using NexusFramework.DataCarrier;
+using NexusFramework.ECS;
+using Unity.Entities;
+
+[Serializable] public struct Distance : IBufferElementData { public int Target, Value; }
+
+[Serializable]
+public sealed class Distances : DataTrait
+{
+    public Distance[] Items;
+
+    public static bool Register(ECSCarrierService store) =>
+        store.RegisterBufferTrait<Distances, Distance>(rows => new Distances { Items = rows.ToArray() });
+}
+```
+
+同一 World 中，每个元素类型和每个 Trait 类型只能登记一次。数值和缓冲登记互斥。
+时机不符、类型不支持、登记冲突或投影委托为 null 时返回 false。
+
+- 投影类须为非抽象的普通托管类，具有无参构造，并能用 `ToJson` 和 `FromJson` 往返。不支持 `UnityEngine.Object`。
+- 元素须由 Entities 识别。`Unity.Entities`、`NexusFramework.ECS` 和当前 World 内置扩展所在程序集的缓冲保留给各自模块。
+  若先登记某程序集的缓冲，再尝试安装同程序集的内置扩展，安装会在初始化前抛出 `InvalidOperationException`。
+- 仅支持随根回收的普通缓冲。清理组件、可禁用组件、引用计数组件需要额外的生命周期管理，不能登记。
+  为保证副本隔离，元素不能依赖指针或共享存储。登记时按 Entities 类型信息拒绝不可按块序列化的类型，
+  以及含 `Entity`、原生容器、Blob 资产引用或 Unity 对象引用的类型。
+
+开帧后通过 `Submit` 提交 `CarrierOperation.AddTrait(target, typeof(Distances))` 挂载空缓冲。
+不接受序列化初值，也不会接管其他系统已有的同型缓冲。`RemoveTrait` 和销毁载体都回收挂载，重挂从空开始。
+
+在每次 `prepare` 或 `collect` 内使用当次传入的 `ECSSystemFrame`。
+`GetBufferCarrierIds<Distance>()` 返回当前挂载的 ID 副本，顺序未指定。
+`TryReadBuffer<Distance>(id, out var rows)` 复制当前内容，空缓冲也能读成功。
+`TryWriteBuffer(id, rows)` 复制整个数组并替换内容，空数组保留挂载，null 写入失败。
+回调结束、类型未登记或缺少挂载时，查询返回空数组，读写返回 false。请勿绕过这些入口直接改动载体缓冲。
+
+写入对同帧后续系统立即可见。投影在封口时接收只读副本，须返回与登记类型完全一致的非空实例。
+投影抛错或结果类型错误会使该帧发布失败。下一次成功开帧后，外部通过 `GetTrait<Distances>` 读取快照副本，
+通过 `FindCarriersWithTrait<Distances>` 查询已发布的挂载。
 
 <!-- BEGIN TRANSITIONAL APIS (generated) -->
 

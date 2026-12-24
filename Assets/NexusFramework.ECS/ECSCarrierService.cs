@@ -73,6 +73,8 @@ namespace NexusFramework.ECS
             mTypeDomains.Clear();
             mPayloadRegistered = false;
             mTraitAttributeSets.Clear();
+            mBufferTraits.Clear();
+            mBufferElements.Clear();
             mKeyedAttributeSets.Clear();
             mAttributeSets.Clear();
             mAttributeRules.Clear();
@@ -150,6 +152,7 @@ namespace NexusFramework.ECS
                 foreach (var slot in entities.GetBuffer<AttributeSlot>(entity, isReadOnly: true))
                     mContributions.Remove((entity, slot.SetId, slot.SlotId));
             entities.DestroyEntity(entity);
+            foreach (var definition in mBufferTraits.Values) definition.Mounts.Remove(entity);
             mRoutes.Remove(carrierId);
             Runtime.DeferRelease(mTypeDomains[root.TypeId], carrierId, mInstanceAccess);
             return true;
@@ -241,16 +244,19 @@ namespace NexusFramework.ECS
             }
         }
 
+        private static bool CanConstructProjection(Type type) => !type.IsAbstract && type.GetConstructor(
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+            null, Type.EmptyTypes, null) != null;
+
         public bool RegisterAttributeSet<T>(IReadOnlyDictionary<string, double> initialValues,
             Func<IReadOnlyDictionary<string, double>, T> createDto = null) where T : class, IDataTrait
         {
             var type = typeof(T);
-            if (!Runtime.CanMutate || mTraitAttributeSets.ContainsKey(type)) return false;
-            if (createDto != null && (type.IsAbstract || type.GetConstructor(
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    null, Type.EmptyTypes, null) == null)) return false;
+            if (!Runtime.CanMutate || mTraitAttributeSets.ContainsKey(type) || mBufferTraits.ContainsKey(type)) return false;
+            if (createDto != null && !CanConstructProjection(type)) return false;
+            // 枚举调用方提供的字段时可能发生重入，写入目录前再次检查。
             if (!TryBuildAttributeSet(initialValues, null, type, createDto, out var definition) ||
-                !mTraitAttributeSets.TryAdd(type, definition)) return false;
+                mBufferTraits.ContainsKey(type) || !mTraitAttributeSets.TryAdd(type, definition)) return false;
             mAttributeSets.Add(definition);
             return true;
         }
@@ -633,11 +639,17 @@ namespace NexusFramework.ECS
 
         #region 快照投影与公开实例入口
 
-        internal bool AttachBatchTrait(int id, Type trait, string descriptor) =>
-            descriptor == null && trait != null && mTraitAttributeSets.TryGetValue(trait, out var definition) &&
-            definition.CreateDto != null && AttachStoredAttributeSet(id, trait);
+        internal bool AttachBatchTrait(int id, Type trait, string descriptor)
+        {
+            if (descriptor != null || trait == null) return false;
+            if (mBufferTraits.TryGetValue(trait, out var buffer)) return AttachStoredBuffer(id, buffer);
+            return mTraitAttributeSets.TryGetValue(trait, out var definition) &&
+                definition.CreateDto != null && AttachStoredAttributeSet(id, trait);
+        }
 
-        internal bool RemoveBatchTrait(int id, Type trait) => RemoveStoredAttributeSet(id, trait);
+        internal bool RemoveBatchTrait(int id, Type trait) =>
+            trait != null && mBufferTraits.TryGetValue(trait, out var buffer)
+                ? RemoveStoredBuffer(id, buffer) : RemoveStoredAttributeSet(id, trait);
 
         internal SnapshotRow CaptureRow(int id, ECSTagService tags)
         {
@@ -667,15 +679,22 @@ namespace NexusFramework.ECS
                 {
                     var definition = mAttributeSets[entry.Key - 1];
                     var values = new System.Collections.ObjectModel.ReadOnlyDictionary<string, double>(entry.Value);
-                    var dto = definition.CreateDto(values);
-                    if (Runtime.ClosingRequested) return null;
-                    if (dto == null || dto.GetType() != definition.TraitType)
-                        throw new InvalidOperationException("The Trait projection must produce an instance of the registered type.");
-                    traits.Add(definition.TraitType, new SnapshotTrait(values, dto));
-                    if (Runtime.ClosingRequested) return null;
+                    if (!AddProjection(definition.TraitType, values, definition.CreateDto(values))) return null;
                 }
+            foreach (var entry in mBufferTraits)
+                if (entry.Value.IsMounted(entities, entity) &&
+                    !AddProjection(entry.Key, null, entry.Value.Project(entities, entity))) return null;
             return new SnapshotRow(entity, root.TypeId, traits, tags.CopyStoredTags(id), Runtime.CaptureExtension(entity), keyedAttributes,
                 CaptureReference(entity));
+
+            bool AddProjection(Type type, IReadOnlyDictionary<string, double> values, IDataTrait dto)
+            {
+                if (Runtime.ClosingRequested) return false;
+                if (dto == null || dto.GetType() != type)
+                    throw new InvalidOperationException("The Trait projection must produce an instance of the registered type.");
+                traits.Add(type, new SnapshotTrait(values, dto));
+                return !Runtime.ClosingRequested;
+            }
         }
 
         public int TotalCarrierCount => Runtime.Published.CarrierCount;

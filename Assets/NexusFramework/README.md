@@ -1,8 +1,8 @@
 # NexusFramework Core
 
-**3.0.0-pre.1** · [Git 安装依赖](https://github.com/FengLiuli/NexusFramework/blob/core-v3.0.0-pre.1/Release/upm/core.json) · [Atlas 用法知识](Documentation~/index.md)
+**3.0.0-pre.2** · [Git 安装依赖](https://github.com/FengLiuli/NexusFramework/blob/core-v3.0.0-pre.2/Release/ai-v0.1.0-pre.1/upm/core.json) · [用法与知识](Documentation~/index.md) · [变更记录](CHANGELOG.md)
 
-最后编辑版本：3.0.0-pre.1
+本版更新随包知识、说明和版本信息。运行时代码与 `3.0.0-pre.1` 相同。单独使用 Core 无需安装 ECS 或 AI。
 
 **从旧版升级时请核对 API 迁移说明。** 参见 [All 3.0 迁移](https://github.com/FengLiuli/NexusFramework/blob/all-v3.0.0-pre.1/Assets/NexusFramework.All/README.md#从旧版升级)。
 
@@ -12,21 +12,21 @@
 
 ## 安装
 
-要求 Unity 2022.3.0f1 或更高版本。UPM 只支持精确版本，不支持 `^`、`~` 或范围表达式。
-
-在宿主工程的 `Packages/manifest.json` 中添加：
-
-键是 Core 的 UPM 包名。`?path=` 指向仓库里的 Core 包目录，`#core-v3.0.0-pre.1` 固定发布标签；把这条依赖合并到现有 `dependencies` 中。
+面向 Unity 2022.3。先保存工程的 `Packages/manifest.json` 和 `Packages/packages-lock.json`。使用已发布标签时，把下面一项并入现有 `dependencies`。在源码目录可运行 `python -I Tools/generate-upm-manifest.py core` 获取本地片段。
 
 ```json
 {
   "dependencies": {
-    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v3.0.0-pre.1"
+    "com.nexusframework.core": "https://github.com/FengLiuli/NexusFramework.git?path=/Assets/NexusFramework#core-v3.0.0-pre.2"
   }
 }
 ```
 
-将 `#core-v3.0.0-pre.1` 替换为目标版本 tag（命名规则：`core-v<version>`）。同一仓库的 GAS 包必须单独声明，UPM 不会根据 `?path=` 自动解析同仓库依赖。
+解析后核对锁文件的来源和修订，确认实际目录下的 `package.json` 为 `com.nexusframework.core@3.0.0-pre.2`。调用方程序集引用 `NexusFramework`。完整接入 AI 时，直接使用同版 `Release/ai-v0.1.0-pre.1/upm/ai.json` 中的三项依赖。
+
+## 更新与回退
+
+从 `3.0.0-pre.1` 升级时，先核对其他 NF 包的精确依赖。旧 All 与 GAS 组合仍使用原版本。若项目依赖该组合，保留原清单并在独立工程验证本版。回退时恢复原清单、锁文件和对应的调用代码，重新解析并核对版本。用过本地 `file:` 路径时也要恢复原源码目录。
 
 ## 依赖与要求
 
@@ -137,7 +137,7 @@ public sealed class GameBootstrap : MonoBehaviour
 - **Service / Model / Utility**：按权限分层注册的业务组件，统一实现 `ICanInit`，由容器在架构 `OnInit()` 之前初始化；组件依赖声明不保证初始化顺序。
 - **Carrier / Trait**：多实例数据容器。Carrier 实例是架构内唯一的 `int` 句柄，Trait 按 `typeof(T)` 精确挂载。
 - **Tag**：点分层字符串（如 `entity.player`），支持父子层级匹配；由 `ITagService` 独立管理。
-- **Identity**：架构内按域分配 ID，保留域对普通调用方只读。已发布的 `2.1.0` 用 `GetService<IIdService>()`；P002 未发布工作区改用 `GetService<IIDService>()`，并将 Carrier 实例按类型分域。见 [API 迁移](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D015-core-service-composition.md#公开-api-迁移)。
+- **Identity** 通过 `GetService<IIDService>()` 取得。架构内按域分配 ID，Carrier 实例按类型分域，保留域对普通调用方只读。旧版 `2.1.0` 使用 `IIdService`，迁移见 [API 迁移](https://github.com/FengLiuli/NexusFramework/blob/core-v2.2.0/docs/designs/D015-core-service-composition.md#公开-api-迁移)。
 
 ## 关键约束
 
@@ -150,7 +150,7 @@ public sealed class GameBootstrap : MonoBehaviour
 
 ## 托管载体的定义引用
 
-本节对应当前工作树。安装已发布标签时请先核对该版本的 API。
+本节按 Core `3.0.0-pre.2` 的公开 API 编写。
 
 ```csharp
 using NexusFramework.DataCarrier;
@@ -187,7 +187,7 @@ public sealed class Loadout : DataTrait
 
 ## 绑定一次性和持续表现
 
-当前工作树提供 `NexusFramework.ICueHandler<T>` 和 `CueBinding<T>`。项目用结构体传递表现参数，
+Core 提供 `NexusFramework.ICueHandler<T>` 和 `CueBinding<T>`。项目用结构体传递表现参数，
 在 `Present` 中播放一次或更新现有表现，在 `Clear` 中释放这个处理器拥有的资源。
 
 ```csharp
@@ -234,8 +234,9 @@ finally
 
 | 关联包 | 版本 | 说明 |
 |---|---|---|
-| `com.nexusframework.ecs` | 0.3.0-pre.1 | 依赖 Core 3.0.0-pre.1 |
-| `com.nexusframework.gas` | 3.0.0-pre.1 | 依赖 Core 3.0.0-pre.1 和 ECS 0.3.0-pre.1 |
+| `com.nexusframework.ecs` | 0.3.0-pre.2 | 依赖 Core 3.0.0-pre.2，提供缓冲 Trait |
+| `com.nexusframework.ai` | 0.1.0-pre.1 | 依赖 Core 3.0.0-pre.2 和 ECS 0.3.0-pre.2 |
+| `com.nexusframework.gas` | 3.0.0-pre.1 | 历史组合，依赖 Core 3.0.0-pre.1 和 ECS 0.3.0-pre.1 |
 | `com.nexusframework.gas` | 2.1.0 | 历史组合，依赖 Core 2.1.0 |
 
-相同版本号下，工作树新增的类型化预设、贡献和 Cue 接口可能尚未包含在已有标签中。用实际 Git 提交和锁文件确认来源。
+混合本地和 Git 依赖时，请用实际 Git 提交、包版本和锁文件确认来源。

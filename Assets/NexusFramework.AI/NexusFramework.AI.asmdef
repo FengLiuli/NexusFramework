@@ -1,0 +1,5 @@
+{
+    "name": "NexusFramework.AI",
+    "references": ["NexusFramework", "NexusFramework.ECS", "Unity.Entities", "Unity.Collections"],
+    "autoReferenced": true
+}
