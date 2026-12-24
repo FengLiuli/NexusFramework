@@ -1,0 +1,19 @@
+{
+  "install": [
+    "com.nexusframework.ai"
+  ],
+  "packages": [
+    {
+      "file": "../../../Assets/NexusFramework/Documentation~/Atlas/core.atlas.json",
+      "digest": "468fe99a0758be58cf7f927964a3883e436136e2e08b5d355ddf3deca15a1246"
+    },
+    {
+      "file": "../../../Assets/NexusFramework.ECS/Documentation~/Atlas/ecs.atlas.json",
+      "digest": "aeca70aae8a38e36955e15982c2b82cbfc159722cb03cee952ddbde47f438f25"
+    },
+    {
+      "file": "../../../Assets/NexusFramework.AI/Documentation~/Atlas/ai.atlas.json",
+      "digest": "32329ab1b7f7681eca8eff0293fa61f910a31ddf15745b6e8420b79067685c16"
+    }
+  ]
+}

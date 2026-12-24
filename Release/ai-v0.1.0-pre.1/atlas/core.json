@@ -1,0 +1,11 @@
+{
+  "install": [
+    "com.nexusframework.core"
+  ],
+  "packages": [
+    {
+      "file": "../../../Assets/NexusFramework/Documentation~/Atlas/core.atlas.json",
+      "digest": "468fe99a0758be58cf7f927964a3883e436136e2e08b5d355ddf3deca15a1246"
+    }
+  ]
+}

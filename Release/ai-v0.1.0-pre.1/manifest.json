@@ -1,0 +1,33 @@
+{
+  "release": "ai-v0.1.0-pre.1",
+  "revision": "47f8c1d08622359938a09ad8e596e5091fc434e8",
+  "packages": {
+    "core": {
+      "version": "3.0.0-pre.2",
+      "tag": "core-v3.0.0-pre.2",
+      "file": "Assets/NexusFramework/Documentation~/Atlas/core.atlas.json",
+      "digest": "468fe99a0758be58cf7f927964a3883e436136e2e08b5d355ddf3deca15a1246",
+      "complete": false,
+      "pages": 32,
+      "references": 60
+    },
+    "ecs": {
+      "version": "0.3.0-pre.2",
+      "tag": "ecs-v0.3.0-pre.2",
+      "file": "Assets/NexusFramework.ECS/Documentation~/Atlas/ecs.atlas.json",
+      "digest": "aeca70aae8a38e36955e15982c2b82cbfc159722cb03cee952ddbde47f438f25",
+      "complete": false,
+      "pages": 11,
+      "references": 13
+    },
+    "ai": {
+      "version": "0.1.0-pre.1",
+      "tag": "ai-v0.1.0-pre.1",
+      "file": "Assets/NexusFramework.AI/Documentation~/Atlas/ai.atlas.json",
+      "digest": "32329ab1b7f7681eca8eff0293fa61f910a31ddf15745b6e8420b79067685c16",
+      "complete": true,
+      "pages": 4,
+      "references": 7
+    }
+  }
+}
